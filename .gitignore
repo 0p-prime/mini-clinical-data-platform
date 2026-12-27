@@ -1,0 +1,33 @@
+# Raw clinical data (never commit)
+data/
+
+# Environment variables and secrets
+.env
+.env.*
+
+# DuckDB and other database files
+*.duckdb
+*.duckdb.wal
+*.duckdb.tmp
+*.db
+*.sqlite
+*.sqlite3
+
+# Pipeline runtime outputs and logs
+outputs/
+logs/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+env/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
