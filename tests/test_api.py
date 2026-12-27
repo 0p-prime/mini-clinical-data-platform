@@ -139,3 +139,28 @@ def test_api_suppression_differencing_persistence_and_uniform_errors(tmp_path: P
     # 8. Extra/unapproved filter rejected with 422.
     bad_field = restarted_client.post("/api/count", json={"condition_code": "44054006", "raw_sql": "1=1"})
     assert bad_field.status_code == 422
+
+
+def test_root_ui_loads(tmp_path: Path) -> None:
+    research_db = _build_fixture_research_db(tmp_path)
+    state_db = tmp_path / "api_state_ui.sqlite"
+    client = TestClient(create_app(research_db_path=research_db, state_db_path=state_db))
+
+    resp = client.get("/")
+    assert resp.status_code == 200
+    assert "text/html" in resp.headers["content-type"]
+    assert "Mini Clinical Data Platform" in resp.text
+    assert "/static/styles.css" in resp.text
+    assert "/static/app.js" in resp.text
+
+    css_resp = client.get("/static/styles.css")
+    js_resp = client.get("/static/app.js")
+    assert css_resp.status_code == 200
+    assert js_resp.status_code == 200
+    # Ensure no external CDN links appear in the UI assets.
+    assert "http://" not in resp.text and "https://" not in resp.text
+    assert "http://" not in css_resp.text and "https://" not in css_resp.text
+    # Ensure no count queries ran just from loading "/" (query history stays empty).
+    import sqlite3
+    with sqlite3.connect(str(state_db)) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM answered_queries").fetchone()[0] == 0

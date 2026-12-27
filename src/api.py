@@ -16,6 +16,8 @@ from typing import Any, Literal
 
 import duckdb
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.config import (
@@ -32,6 +34,7 @@ from src.config import (
 
 # Uniform error message prevents leaking whether a refusal was count 0..9 or a differencing collision.
 PRIVACY_REFUSAL_DETAIL = "Query refused by privacy policy."
+STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 _OP_SQL = {
     "gt": ">",
@@ -336,6 +339,13 @@ def create_app(
     @app.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    if STATIC_DIR.is_dir():
+        app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+        @app.get("/", include_in_schema=False)
+        def index() -> FileResponse:
+            return FileResponse(STATIC_DIR / "index.html")
 
     @app.get("/api/catalog")
     def catalog() -> dict[str, Any]:

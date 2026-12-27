@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mini Clinical Data Platform</title>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("cdp-theme");
+        var theme = saved || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+        document.documentElement.setAttribute("data-theme", theme);
+      } catch (e) {
+        document.documentElement.setAttribute("data-theme", "light");
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="page-bg" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="#top" aria-label="Mini Clinical Data Platform home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3l7 3v5c0 4.8-3 8.8-7 10-4-1.2-7-5.2-7-10V6l7-3z"></path>
+            <path d="M8.5 12.2h2.1l1.1-2.4 1.5 4.4 1.1-2h1.4"></path>
+          </svg>
+        </span>
+        <span class="brand-text">Clinical Data Platform</span>
+      </a>
+
+      <nav class="topbar-actions" aria-label="Primary">
+        <span class="status-pill">
+          <span class="status-dot" aria-hidden="true"></span>
+          Aggregate-only API
+        </span>
+        <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle dark or light mode" title="Toggle theme">
+          <svg class="icon-sun" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"></path>
+          </svg>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top" class="container main-stack">
+    <!-- 1. Hero -->
+    <section class="hero reveal" aria-labelledby="hero-title">
+      <p class="eyebrow">Privacy-Preserving Healthcare Analytics</p>
+      <h1 id="hero-title">Mini Clinical Data Platform</h1>
+      <p class="hero-subtitle">
+        Turns raw synthetic clinical CSVs into a cleaned, pseudonymized, date-shifted dataset queried solely as guarded patient counts.
+      </p>
+      <div class="hero-actions">
+        <a href="#research-question" class="btn btn-primary">Explore Research Question</a>
+        <a href="#query-builder" class="btn btn-secondary">Open Query Builder</a>
+      </div>
+    </section>
+
+    <!-- 2. Research Question Card -->
+    <section id="research-question" class="card rq-card reveal" aria-labelledby="rq-heading">
+      <div class="rq-content">
+        <div class="section-tag">Featured Cohort Query</div>
+        <h2 id="rq-heading">Research Question</h2>
+        <p class="rq-text">
+          How many patients aged 18 or over when they started metformin, with type 2 diabetes, had at least one HbA1c above 5.7% after their first metformin date?
+        </p>
+        <p class="muted-note">
+          Uses written calendar dates (SNOMED <code>44054006</code>, LOINC <code>4548-4</code> in %, pre-shift age &ge; 18). Nothing runs automatically on page load.
+        </p>
+        <div class="rq-controls">
+          <button id="rq-btn" class="btn btn-primary" type="button">
+            <span class="btn-label">Show Answer</span>
+            <span class="spinner" aria-hidden="true"></span>
+          </button>
+        </div>
+      </div>
+
+      <div id="rq-result" class="result-box result-idle" role="status" aria-live="polite">
+        <div class="result-placeholder">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7"></circle>
+            <path d="M20 20l-3.5-3.5"></path>
+          </svg>
+          <p>Click <strong>Show Answer</strong> to run this query against the read-only research store.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. Query Builder -->
+    <section id="query-builder" class="card qb-card reveal" aria-labelledby="qb-heading">
+      <div class="section-head">
+        <div>
+          <div class="section-tag">Interactive Cohort Explorer</div>
+          <h2 id="qb-heading">Aggregate Query Builder</h2>
+          <p class="muted-note">
+            Filter options come from <code>/api/catalog</code>. Results come from <code>/api/count</code> as aggregate patient counts only.
+          </p>
+        </div>
+        <span id="catalog-status" class="catalog-badge">Loading catalog&hellip;</span>
+      </div>
+
+      <div class="qb-grid">
+        <form id="query-form" class="qb-form" novalidate>
+          <div class="field">
+            <label for="condition-select">Condition (SNOMED)</label>
+            <select id="condition-select" name="condition_code">
+              <option value="">Any condition</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="drug-select">Medication (generic name)</label>
+            <select id="drug-select" name="drug_name">
+              <option value="">Any medication</option>
+            </select>
+          </div>
+
+          <div class="field-row field-row-age">
+            <div class="field">
+              <label for="min-age">Min age at first drug</label>
+              <input id="min-age" name="min_age_at_first_drug" type="number" min="0" max="120" step="1" placeholder="e.g. 18">
+            </div>
+            <div class="field">
+              <label for="max-age">Max age at first drug</label>
+              <input id="max-age" name="max_age_at_first_drug" type="number" min="0" max="120" step="1" placeholder="optional">
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="lab-select">Lab measurement (LOINC)</label>
+            <select id="lab-select" name="lab_code">
+              <option value="">Any lab measurement</option>
+            </select>
+          </div>
+
+          <div class="field-row field-row-lab">
+            <div class="field">
+              <label for="lab-op">Operator</label>
+              <select id="lab-op" name="lab_op">
+                <option value="">Select</option>
+                <option value="gt">&gt; Greater than</option>
+                <option value="gte">&ge; At least</option>
+                <option value="lt">&lt; Less than</option>
+                <option value="lte">&le; At most</option>
+                <option value="eq">= Equal to</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="lab-value">Value <span id="lab-unit" class="unit-chip" hidden></span></label>
+              <input id="lab-value" name="lab_value" type="number" step="any" placeholder="e.g. 5.7">
+            </div>
+          </div>
+
+          <label class="checkbox-field" for="after-first-drug">
+            <input id="after-first-drug" name="after_first_drug" type="checkbox">
+            <span>Only count labs taken on a day after first medication start</span>
+          </label>
+
+          <div class="field">
+            <label for="gender-select">Gender</label>
+            <select id="gender-select" name="gender">
+              <option value="">Any gender</option>
+              <option value="F">Female (F)</option>
+              <option value="M">Male (M)</option>
+            </select>
+          </div>
+
+          <p id="form-error" class="inline-error" role="alert" hidden></p>
+
+          <div class="form-actions">
+            <button id="run-query-btn" class="btn btn-primary" type="submit">
+              <span class="btn-label">Run Count Query</span>
+              <span class="spinner" aria-hidden="true"></span>
+            </button>
+            <button id="reset-form-btn" class="btn btn-ghost" type="button">Clear Filters</button>
+          </div>
+
+          <p class="form-footnote">
+            On a fresh query history, run the Research Question first if you plan to compare cohorts &mdash; query order affects the privacy guard.
+          </p>
+        </form>
+
+        <div id="qb-result" class="result-box qb-result result-idle" role="status" aria-live="polite">
+          <div class="result-placeholder">
+            <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 19h16"></path>
+              <path d="M7 15v-4M12 15V7M17 15v-6"></path>
+            </svg>
+            <p class="placeholder-title">No query run yet</p>
+            <p>Select one or more filters and click <strong>Run Count Query</strong>. Individual patient records are never returned.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Pipeline Diagram -->
+    <section class="card pipeline-card reveal" aria-labelledby="pipeline-heading">
+      <div class="section-head">
+        <div>
+          <div class="section-tag">Architecture</div>
+          <h2 id="pipeline-heading">Data &amp; Privacy Pipeline</h2>
+          <p class="muted-note">
+            Every stage is isolated; the web API connects exclusively to the standalone read-only <code>research.duckdb</code> export.
+          </p>
+        </div>
+      </div>
+
+      <ol class="pipeline-flow" aria-label="Pipeline stages">
+        <li class="stage-card">
+          <span class="stage-step">01</span>
+          <span class="stage-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3v12"></path>
+              <path d="M7 10l5 5 5-5"></path>
+              <path d="M4 19h16"></path>
+            </svg>
+          </span>
+          <h3>Ingest</h3>
+          <p>Validates headers, dates, and numeric fields; logs every rejected row without PII.</p>
+        </li>
+
+        <li class="pipeline-arrow" aria-hidden="true">
+          <svg viewBox="0 0 28 24" width="28" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path class="arrow-line" d="M2 12h22"></path>
+            <path d="M17 6l7 6-7 6"></path>
+          </svg>
+        </li>
+
+        <li class="stage-card">
+          <span class="stage-step">02</span>
+          <span class="stage-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 5h16l-6 7v6l-4-2v-4L4 5z"></path>
+            </svg>
+          </span>
+          <h3>Clean</h3>
+          <p>Deduplicates records, normalizes dates and drug names, enforces one unit per lab code.</p>
+        </li>
+
+        <li class="pipeline-arrow" aria-hidden="true">
+          <svg viewBox="0 0 28 24" width="28" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path class="arrow-line" d="M2 12h22"></path>
+            <path d="M17 6l7 6-7 6"></path>
+          </svg>
+        </li>
+
+        <li class="stage-card">
+          <span class="stage-step">03</span>
+          <span class="stage-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="4" y="11" width="16" height="9" rx="2"></rect>
+              <path d="M8 11V8a4 4 0 0 1 8 0v3"></path>
+            </svg>
+          </span>
+          <h3>Pseudonymize</h3>
+          <p>Drops PII, applies HMAC IDs, saves pre-shift ages, shifts dates, exports <code>research.duckdb</code>.</p>
+        </li>
+
+        <li class="pipeline-arrow" aria-hidden="true">
+          <svg viewBox="0 0 28 24" width="28" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path class="arrow-line" d="M2 12h22"></path>
+            <path d="M17 6l7 6-7 6"></path>
+          </svg>
+        </li>
+
+        <li class="stage-card">
+          <span class="stage-step">04</span>
+          <span class="stage-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3l7 3v5c0 4.8-3 8.8-7 10-4-1.2-7-5.2-7-10V6l7-3z"></path>
+              <path d="M9 12l2 2 4-4"></path>
+            </svg>
+          </span>
+          <h3>Query</h3>
+          <p>Serves aggregate counts via FastAPI with fixed filters and a persistent privacy guard.</p>
+        </li>
+      </ol>
+    </section>
+  </main>
+
+  <footer class="container footer">
+    <p>Synthetic data only (Coherent Data Set, MITRE, CC BY 4.0) &middot; Aggregate counts only &middot; Zero external scripts or CDNs</p>
+  </footer>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
