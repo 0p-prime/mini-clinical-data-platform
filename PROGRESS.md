@@ -1,7 +1,7 @@
 # Progress
 
 - [x] Phase 1: `PLAN.md`, `.gitignore`, git init (data profiled with aggregate-only stats; DuckDB installed)
-- [ ] Phase 2: Ingestion with rejected-row audit log
+- [x] Phase 2: Ingestion with rejected-row audit log (`src/config.py`, `src/ingest.py`, `tests/test_ingest.py`; 3/3 tests pass; 1,891,032 real rows ingested in ~13s with 0 parse/date rejects; fixed DuckDB delimiter sniffing bug on malformed CSV rows)
 - [ ] Phase 3: Cleaning with rows affected per rule
 - [ ] Phase 4: Research query + independent second method cross-check
 - [ ] Phase 5: Pseudonymization, date shifting, and privacy canary scanner
