@@ -1,0 +1,141 @@
+"""Tests for Phase 6 FastAPI count API, suppression, persistent differencing guard, and fixed filters."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import duckdb
+from fastapi.testclient import TestClient
+
+from src.api import PRIVACY_REFUSAL_DETAIL, create_app
+from src.clean import clean_data
+from src.config import REQUIRED_COLUMNS
+from src.ingest import ingest_data
+from src.privacy import build_private_schema, export_research_db
+
+
+def _write_csv(path: Path, header: list[str], rows: list[list[str]]) -> None:
+    lines = [",".join(header)] + [",".join(r) for r in rows]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def _patient_row(pid: str, birth: str, gender: str = "F") -> list[str]:
+    row = [""] * len(REQUIRED_COLUMNS["patients"])
+    row[0] = pid
+    row[1] = birth
+    row[14] = gender
+    return row
+
+
+def _build_fixture_research_db(tmp_path: Path) -> Path:
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    patients, conditions, medications, observations = [], [], [], []
+    # 15 qualifying patients: 12 with HbA1c = 6.5, 3 with HbA1c = 5.9 (so >5.7 -> 15, >6.0 -> 12, diff=3!)
+    for i in range(15):
+        pid = f"P-{i}"
+        gender = "M" if i == 0 else "F"
+        patients.append(_patient_row(pid, "1980-01-01", gender=gender))
+        conditions.append(["2019-01-01", "", pid, f"E{i}", "44054006", "Diabetes"])
+        medications.append(["2020-01-01T10:00:00Z", "", pid, "PAY1", f"E{i}", "860975", "Metformin 500 MG", "1", "0", "1", "1", "", ""])
+        val = "5.9" if i < 3 else "6.5"
+        observations.append(["2020-01-02T10:00:00Z", pid, f"E{i}", "4548-4", "HbA1c", val, "%", "numeric"])
+    # 12 additional diabetes-only patients (no metformin) -> total diabetes = 27 (diff from 15 is 12 >= 10!)
+    for i in range(15, 27):
+        pid = f"P-{i}"
+        patients.append(_patient_row(pid, "1980-01-01", gender="F"))
+        conditions.append(["2019-01-01", "", pid, f"E{i}", "44054006", "Diabetes"])
+
+    _write_csv(data_dir / "patients.csv", REQUIRED_COLUMNS["patients"], patients)
+    _write_csv(data_dir / "conditions.csv", REQUIRED_COLUMNS["conditions"], conditions)
+    _write_csv(data_dir / "medications.csv", REQUIRED_COLUMNS["medications"], medications)
+    _write_csv(data_dir / "observations.csv", REQUIRED_COLUMNS["observations"], observations)
+
+    con = duckdb.connect()
+    ingest_data(con, data_dir)
+    clean_data(con)
+    build_private_schema(con, salt="api-test-salt")
+    research_db = tmp_path / "research.duckdb"
+    export_research_db(con, research_db)
+    con.close()
+    return research_db
+
+
+def test_api_suppression_differencing_persistence_and_uniform_errors(tmp_path: Path) -> None:
+    research_db = _build_fixture_research_db(tmp_path)
+    state_db = tmp_path / "api_state.sqlite"
+    client = TestClient(create_app(research_db_path=research_db, state_db_path=state_db))
+
+    assert client.get("/health").json() == {"status": "ok"}
+
+    # 1. Research question first on a fresh query history -> allowed (15).
+    rq = client.get("/api/research-question")
+    assert rq.status_code == 200
+    assert rq.json()["count"] == 15
+
+    # 2. Differencing attack with adjacent HbA1c threshold (>6.0 -> 12, diff=3) -> refused with uniform message.
+    diff_resp = client.post(
+        "/api/count",
+        json={
+            "condition_code": "44054006",
+            "drug_name": "metformin",
+            "min_age_at_first_drug": 18,
+            "lab_code": "4548-4",
+            "lab_op": "gt",
+            "lab_value": 6.0,
+            "after_first_drug": True,
+        },
+    )
+    assert diff_resp.status_code == 403
+    assert diff_resp.json()["detail"] == PRIVACY_REFUSAL_DETAIL
+
+    # 3. Single-patient query (male + diabetes = 1 < 10) -> identical uniform 403 message.
+    small_resp = client.post("/api/count", json={"condition_code": "44054006", "gender": "M"})
+    assert small_resp.status_code == 403
+    assert small_resp.json()["detail"] == PRIVACY_REFUSAL_DETAIL
+
+    # 4. Restart simulation: new FastAPI app instance sharing same state_db must STILL block differencing!
+    restarted_client = TestClient(create_app(research_db_path=research_db, state_db_path=state_db))
+    diff_after_restart = restarted_client.post(
+        "/api/count",
+        json={
+            "condition_code": "44054006",
+            "drug_name": "metformin",
+            "lab_code": "4548-4",
+            "lab_op": "gt",
+            "lab_value": 6.0,
+            "after_first_drug": True,
+        },
+    )
+    assert diff_after_restart.status_code == 403
+    assert diff_after_restart.json()["detail"] == PRIVACY_REFUSAL_DETAIL
+
+    # 5. Unrelated broader query (diabetes only = 27, diff from 15 is 12 >= 10) -> allowed!
+    broad_resp = restarted_client.post("/api/count", json={"condition_code": "44054006"})
+    assert broad_resp.status_code == 200
+    assert broad_resp.json()["count"] == 27
+
+    # 6. Exact replay of research question -> allowed!
+    assert restarted_client.get("/api/research-question").status_code == 200
+
+    # 7. Reverse check: /api/research-question itself is blocked if a differing query ran first.
+    state_db2 = tmp_path / "api_state2.sqlite"
+    fresh = TestClient(create_app(research_db_path=research_db, state_db_path=state_db2))
+    assert fresh.post(
+        "/api/count",
+        json={
+            "condition_code": "44054006",
+            "drug_name": "metformin",
+            "lab_code": "4548-4",
+            "lab_op": "gt",
+            "lab_value": 6.0,
+            "after_first_drug": True,
+        },
+    ).status_code == 200
+    rq_blocked = fresh.get("/api/research-question")
+    assert rq_blocked.status_code == 403
+    assert rq_blocked.json()["detail"] == PRIVACY_REFUSAL_DETAIL
+
+    # 8. Extra/unapproved filter rejected with 422.
+    bad_field = restarted_client.post("/api/count", json={"condition_code": "44054006", "raw_sql": "1=1"})
+    assert bad_field.status_code == 422
