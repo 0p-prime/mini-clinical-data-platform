@@ -38,6 +38,20 @@ This log records only actual mistakes caught during implementation/testing and d
    - `tests/test_bad_inputs.py` inserted a `STOP < START` medication row without asserting `stop_before_start_flag`.
    - **Fix:** Updated `DESIGN.md`, `DEMO_SCRIPT.md`, and added the assertion in `tests/test_bad_inputs.py`.
 
+8. **Bugs caught by `harden` branch stress tests (5 modified copies outside the repo):**
+   - **Malformed large CSV hang:** Scenario D triggered `_load_csv_python_fallback()` with `con.executemany()`, hanging past 300s on ~200k observation rows. **Fix:** Switched fallback inserts to batched pandas DataFrame registration (`25k`/`10k` batches) in `src/ingest.py`.
+   - **Optional blank units on text codes:** Scenario C blanked optional `UNITS` on `TYPE='text'` rows, and `verify_single_unit_per_lab_code()` falsely failed on `{nominal}` vs `NULL`. **Fix:** Scoped the single-unit check to `value_type = 'numeric'`.
+   - **Malformed row crash in pandas cross-check:** Scenario D added a 28-column row to `patients.csv`, causing `pd.read_csv()` in `src/query.py` to crash with `ParserError`. **Fix:** Added `_read_strict_csv_df()` falling back to exact column-count filtering with `csv.reader`.
+   - **Modal unit flip on small subset:** In Scenario E (`305` patients), `mL/min` outnumbered `mL/min/{1.73_m2}` on `33914-3`, so the modal unit picked `mL/min` and falsely rejected `2,520` relabelled rows. **Fix:** Pinned `33914-3`, `1742-6`, `1920-8`, and `6768-6` in `CANONICAL_UNITS`; Scenario E false rejects dropped from `2,520` to `0`.
+
+9. **Known-total complement leak (`harden` item 2):**
+   - Checked whether subtracting an API count from the known total `N` could expose `1–9` patients: none of the single-column lab/condition counts in the Coherent Data Set fell in `[N-9, N-1]`, but the API previously allowed such counts (e.g., `17` F out of `20` total patients exposes `3` M).
+   - **Fix:** Added `0 < (total_patients - count) < self.min_cohort` refusal inside `PersistentPrivacyGuard` (uniform HTTP `403`, before `exact_replay`). This caught `test_bad_inputs.py` returning `12` of `15` total patients (`15 - 12 = 3`), so 10 non-qualifying background patients were added to that fixture (`25` total).
+
+10. **Parameterized research query (`harden` item 3):**
+    - Generalized `src/query.py`, `src/api.py`, and `run.py` with `ResearchQuerySpec` (diagnosis code, drug name, lab code, comparison, threshold, min age), using pre-shift `age_at_start` for non-metformin drugs and shared unit normalization in pandas. One test key in `tests/test_query.py` failed after generalizing the funnel step label (`"4548-4 > 5.7 %..."`) and was updated. All 5 real-dataset checks matched across DuckDB `clean`, `research.duckdb`, and pandas raw-CSV.
+    - Noted a minor Windows cleanup quirk when running inline tests (`with sqlite3.connect(...)` does not close the handle immediately on Windows until GC, triggering `WinError 32` in `TemporaryDirectory` exit).
+
 ## Changes Made During Plan Review
 - **Pre-shift ages:** Computed `age_at_first_metformin`, `age_at_start`, and `age_at_obs` **before** date shifting so leap-year shifts cannot move a patient across the age-18 boundary.
 - **Zero silent drops:** Logged every removed row (including exact duplicates) into `audit.rejected_rows` and asserted `raw - clean == clean_rejected` per table.

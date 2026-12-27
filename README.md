@@ -19,13 +19,19 @@ No manual `.env` setup is required: on the first run, if `PIPELINE_SALT` is miss
 python run.py --data data/coherent-clinical-data-csv
 ```
 
-To run the pipeline and immediately start the FastAPI count server:
+To run the pipeline and immediately start the FastAPI count server (with the single-page dashboard at `/`):
 
 ```powershell
 python run.py --data data/coherent-clinical-data-csv --serve --reset-query-history
 ```
 
 Point `--data` at any other folder containing `patients.csv`, `conditions.csv`, `medications.csv`, and `observations.csv` with the same headers.
+
+Optional research-query flags (defaults match Problem 3):
+
+```powershell
+python run.py --data data/coherent-clinical-data-csv --diagnosis-code 59621000 --drug-name lisinopril --lab-code 4548-4 --comparison gt --threshold 6.0 --min-age 30
+```
 
 ## Outputs & Stores (all gitignored)
 - `clinical_platform.duckdb`: pipeline store with `raw`, `clean`, `private`, and `audit` schemas.
@@ -36,11 +42,12 @@ Point `--data` at any other folder containing `patients.csv`, `conditions.csv`, 
 
 ## API Endpoints
 
-Open `http://127.0.0.1:8000/docs` while running `--serve`:
+Open `http://127.0.0.1:8000/` for the single-page dashboard or `http://127.0.0.1:8000/docs` while running `--serve`:
+- `GET /` — static single-page UI (HTML/CSS/vanilla JS, no build step or CDN; makes no automatic count queries on load).
 - `GET /health` — liveness check.
 - `GET /api/catalog` — allowed filter codes/names with patient support `>= 10` (no counts or records).
-- `GET /api/research-question` — canonical research question (guarded by the same under-10 and differencing checks as `/api/count`).
-- `POST /api/count` — aggregate patient count using strictly typed, allowlisted filters (`extra="forbid"`). Returns HTTP `403` with a uniform refusal message if count `< 10` or if the query differs from any previously answered set by `1..9` patients.
+- `GET /api/research-question` — canonical research question (accepts optional `diagnosis_code`, `drug_name`, `lab_code`, `comparison`, `threshold`, and `min_age`; guarded by the same under-10, known-total complement, and differencing checks as `/api/count`).
+- `POST /api/count` — aggregate patient count using strictly typed, allowlisted filters (`extra="forbid"`). Returns HTTP `403` with a uniform refusal message if count `< 10`, if `total_patients - count` is `1..9`, or if the query differs from any previously answered set by `1..9` patients.
 
 > **Note:** Never commit `data/`, `.env`, `*.duckdb`, `*.sqlite`, `logs/`, or `outputs/`. All files listed above are excluded by `.gitignore`.
 
