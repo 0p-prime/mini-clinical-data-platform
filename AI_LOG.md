@@ -62,3 +62,4 @@ This log records only actual mistakes caught during implementation/testing and d
 - **Zero-config secret handling:** Generated `PIPELINE_SALT` into gitignored `.env` automatically when missing so one command runs on a fresh copy.
 - **Explicit guard limits:** Documented query-order dependence, multi-query reconstruction limits, and `--reset-query-history` in `DESIGN.md`.
 - **Scope discipline:** Added no extra features beyond the approved plan.
+- Asked Codex to recount using only the PDF and CSVs, in a separate folder. It also got 66.
