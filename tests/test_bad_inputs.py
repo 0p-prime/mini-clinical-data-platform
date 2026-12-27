@@ -125,6 +125,7 @@ def test_pipeline_defends_against_all_bad_inputs_and_attacks(tmp_path: Path) -> 
     assert reasons["incompatible_unit"] == 1
     assert reasons["out_of_range_value"] == 2
     assert reasons["exact_duplicate"] == 1
+    assert con.execute("SELECT COUNT(*) FROM clean.medications WHERE stop_before_start_flag").fetchone()[0] == 1
     assert all(v["balanced"] for v in clean_summary["row_balance"].values())
     assert verify_single_unit_per_lab_code(con) == []
 

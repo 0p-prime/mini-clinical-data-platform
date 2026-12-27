@@ -70,6 +70,9 @@ def test_clean_rules_dedup_brand_units_orphan_and_stop_before_start(tmp_path: Pa
             ["2020-06-01T08:00:00Z", "P1", "", "4548-4", "HbA1c", "-2.0", "%", "numeric"],
             # Literal 'null' unit on text observation -> SQL NULL
             ["2021-01-02T08:00:00Z", "P1", "", "69453-9", "Cause of Death", "unknown", "null", "text"],
+            # Globulin 10834-0 mislabelled g/L (value 2.8) + genuine g/dL (value 3.1) -> both relabelled g/dL, no 10x scaling
+            ["2020-07-01T08:00:00Z", "P1", "", "10834-0", "Globulin [Mass/volume] in Serum by calculation", "2.8", "g/L", "numeric"],
+            ["2020-07-02T08:00:00Z", "P1", "", "10834-0", "Globulin", "3.1", "g/dL", "numeric"],
         ],
     )
 
@@ -82,7 +85,7 @@ def test_clean_rules_dedup_brand_units_orphan_and_stop_before_start(tmp_path: Pa
         "patients": 1,
         "conditions": 1,
         "medications": 1,
-        "observations": 3,
+        "observations": 5,
     }
     assert rule_map[("patients", "exact_duplicate")] == 1
     assert rule_map[("conditions", "orphan_patient")] == 1
@@ -90,7 +93,7 @@ def test_clean_rules_dedup_brand_units_orphan_and_stop_before_start(tmp_path: Pa
     assert rule_map[("medications", "strip_brand_names")] == 1
     assert rule_map[("medications", "stop_before_start")] == 1
     assert rule_map[("observations", "exact_duplicate")] == 1
-    assert rule_map[("observations", "unit_converted")] == 1
+    assert rule_map[("observations", "unit_converted")] == 2
     assert rule_map[("observations", "incompatible_unit")] == 1
     assert rule_map[("observations", "out_of_range_value")] == 1
     assert rule_map[("observations", "post_death_admin_event")] == 1
@@ -114,6 +117,11 @@ def test_clean_rules_dedup_brand_units_orphan_and_stop_before_start(tmp_path: Pa
         "SELECT unit, post_death_flag, is_post_death_admin_code FROM clean.observations WHERE code = '69453-9'"
     ).fetchone()
     assert cod_row == (None, True, True)
+
+    glob_rows = con.execute(
+        "SELECT value_num, unit FROM clean.observations WHERE code = '10834-0' ORDER BY obs_date"
+    ).fetchall()
+    assert glob_rows == [(2.8, "g/dL"), (3.1, "g/dL")]
 
     # Every lab code must have strictly one unit after cleaning.
     assert summary["single_unit_per_lab_code"] is True

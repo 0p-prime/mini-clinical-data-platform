@@ -92,6 +92,7 @@ REQUIRED_COLUMNS: dict[str, list[str]] = {
 # Known canonical units per LOINC code.
 CANONICAL_UNITS: dict[str, str] = {
     "4548-4": "%",          # Hemoglobin A1c
+    "10834-0": "g/dL",      # Globulin (Synthea stores 2.0-3.5 g/dL values mislabelled as g/L)
     "2339-0": "mg/dL",      # Glucose
     "2093-3": "mg/dL",      # Total Cholesterol
     "2085-9": "mg/dL",      # HDL Cholesterol

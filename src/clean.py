@@ -28,12 +28,14 @@ UNIT_CONVERSION_SQL: dict[tuple[str, str], tuple[str, str]] = {
     ("29463-7", "[lb_av]"): ("kg", "round({v} * 0.45359237, 4)"),
     ("8302-2", "m"): ("cm", "round({v} * 100.0, 4)"),
     ("8302-2", "[in_i]"): ("cm", "round({v} * 2.54, 4)"),
-    # Real multi-unit LOINC codes found across differing DESCRIPTION strings:
+    # Relabelling-only (factor=1.0) for real multi-unit LOINC codes found across differing DESCRIPTION strings:
     ("33914-3", "mL/min"): ("mL/min/{1.73_m2}", "{v}"),
     ("1742-6", "[iU]/L"): ("U/L", "{v}"),
     ("1920-8", "[iU]/L"): ("U/L", "{v}"),
     ("6768-6", "[iU]/L"): ("U/L", "{v}"),
-    ("10834-0", "g/dL"): ("g/L", "round({v} * 10.0, 4)"),
+    # Synthea stores 10834-0 Globulin as 2.0-3.5 labelled 'g/L' (actual serum globulin scale is g/dL).
+    # Relabel 'g/L' -> 'g/dL' (factor=1.0) to match the 2.4-4.0 'g/dL' rows instead of multiplying by 10x.
+    ("10834-0", "g/L"): ("g/dL", "{v}"),
 }
 
 
@@ -707,7 +709,7 @@ def _clean_observations(con: duckdb.DuckDBPyConnection) -> list[dict[str, Any]]:
             "SELECT COUNT(*) FROM _tmp_obs_conv WHERE value_type = 'numeric' AND _unit_before_conv IS DISTINCT FROM unit"
         ).fetchone()[0]
     )
-    rules.append(_log_rule(con, "observations", "unit_converted", "converted", converted_cnt, "Convert numeric lab results with exact clinical formulas to canonical unit."))
+    rules.append(_log_rule(con, "observations", "unit_converted", "converted", converted_cnt, "Relabel equivalent units (factor=1.0) or convert numeric lab results with exact clinical formulas to canonical unit."))
 
     # Reject numeric rows missing units or carrying an unconvertible/wrong unit for their LOINC code.
     bad_unit_cnt = _reject_rows(

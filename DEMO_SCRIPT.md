@@ -9,7 +9,7 @@ python run.py --data data/coherent-clinical-data-csv --serve --reset-query-histo
 
 Highlight from the terminal output:
 1. All 4 CSVs ingested into `clinical_platform.duckdb` (`raw`, `clean`, `private`, `audit` schemas), zero silent drops (`raw - clean == clean_rejected`, including 1,249 exact duplicate observation rows logged with reason `exact_duplicate`).
-2. Cleaning rules with rows affected: 371,210 medication timestamps normalized to written calendar dates, 63,828 `[Brand]` suffixes stripped, 70 `STOP < START` rows nullified, 14,680 real multi-unit rows converted, **0** `incompatible_unit` rejects, **single unit per lab code = `True`**.
+2. Cleaning rules with rows affected: 371,210 medication timestamps normalized to written calendar dates, 63,828 `[Brand]` suffixes stripped, 70 `STOP < START` rows nullified, 27,443 real multi-unit rows **relabelled** (factor `1.0`, including `12,773` mislabelled `10834-0` Globulin rows `g/L -> g/dL`), **0** `incompatible_unit` rejects, **single unit per lab code = `True`**.
 3. Research question answer: **`66`**, verified identically by independent pandas code reading the **original CSVs** (`methods_match=True`). Safe breakdown shows no counts or differences in `1..9`.
 4. Privacy: auto-generated `PIPELINE_SALT` in `.env` (gitignored), pre-shift ages preserved across leap-year date shifting (`date_shift_invariant=True`), standalone `research.duckdb` exported with **only** private tables, privacy leak canary scan passed (`leak_count=0`).
 
