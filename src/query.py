@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import json
 import re
 from pathlib import Path
@@ -172,11 +173,25 @@ def _age_at_date(birth: pd.Timestamp, event: pd.Timestamp) -> int:
     return event.year - birth.year - ((event.month, event.day) < (birth.month, birth.day))
 
 
+def _read_strict_csv_df(path: Path, usecols: list[str] | None = None) -> pd.DataFrame:
+    """Read CSV strictly as strings; on malformed lines fall back to exact column-count filtering."""
+    try:
+        return pd.read_csv(path, dtype=str, keep_default_na=False, usecols=usecols)
+    except pd.errors.ParserError:
+        with path.open("r", encoding="utf-8-sig", newline="") as fh:
+            reader = csv.reader(fh)
+            header = [h.strip() for h in next(reader)]
+            expected = len(header)
+            rows = [r for r in reader if len(r) == expected]
+        df = pd.DataFrame(rows, columns=header, dtype=str)
+        return df[usecols] if usecols is not None else df
+
+
 def run_research_query_pandas_raw(data_dir: Path) -> dict[str, Any]:
     """Independently answer the research question by reading the ORIGINAL CSVs with pandas."""
     data_dir = Path(data_dir)
 
-    patients = pd.read_csv(data_dir / "patients.csv", dtype=str, keep_default_na=False)
+    patients = _read_strict_csv_df(data_dir / "patients.csv")
     patients = patients.drop_duplicates().copy()
     patients["patient_id"] = patients["Id"].str.strip()
     patients["birth_dt"] = _parse_iso_calendar_dates(patients["BIRTHDATE"])
@@ -185,7 +200,7 @@ def run_research_query_pandas_raw(data_dir: Path) -> dict[str, Any]:
     valid_patients = set(patients["patient_id"])
     birth_map = dict(zip(patients["patient_id"], patients["birth_dt"]))
 
-    conditions = pd.read_csv(data_dir / "conditions.csv", dtype=str, keep_default_na=False)
+    conditions = _read_strict_csv_df(data_dir / "conditions.csv")
     conditions = conditions.drop_duplicates().copy()
     conditions["patient_id"] = conditions["PATIENT"].str.strip()
     conditions["start_dt"] = _parse_iso_calendar_dates(conditions["START"])
@@ -193,7 +208,7 @@ def run_research_query_pandas_raw(data_dir: Path) -> dict[str, Any]:
     conditions = conditions[conditions["start_dt"] >= conditions["patient_id"].map(birth_map)]
     diabetes_pids = set(conditions.loc[conditions["CODE"].str.strip() == DIABETES_SNOMED_CODE, "patient_id"])
 
-    medications = pd.read_csv(data_dir / "medications.csv", dtype=str, keep_default_na=False)
+    medications = _read_strict_csv_df(data_dir / "medications.csv")
     medications = medications.drop_duplicates().copy()
     medications["patient_id"] = medications["PATIENT"].str.strip()
     medications["start_dt"] = _parse_iso_calendar_dates(medications["START"])
@@ -211,17 +226,22 @@ def run_research_query_pandas_raw(data_dir: Path) -> dict[str, Any]:
     }
 
     # Stream observations in chunks to keep memory modest on 1.5M+ rows.
-    # First deduplicate exact rows across chunks using a compact hash set of row tuples.
     seen_obs: set[tuple[str, ...]] = set()
     high_hba1c_pids: set[str] = set()
     obs_cols = ["DATE", "PATIENT", "ENCOUNTER", "CODE", "DESCRIPTION", "VALUE", "UNITS", "TYPE"]
-    for chunk in pd.read_csv(
-        data_dir / "observations.csv",
-        dtype=str,
-        keep_default_na=False,
-        chunksize=200_000,
-        usecols=obs_cols,
-    ):
+    try:
+        obs_iter = list(
+            pd.read_csv(
+                data_dir / "observations.csv",
+                dtype=str,
+                keep_default_na=False,
+                chunksize=200_000,
+                usecols=obs_cols,
+            )
+        )
+    except pd.errors.ParserError:
+        obs_iter = [_read_strict_csv_df(data_dir / "observations.csv", usecols=obs_cols)]
+    for chunk in obs_iter:
         chunk = chunk.drop_duplicates()
         # Filter early to target patients and HbA1c code for speed, while still checking exact duplicates/validity.
         subset = chunk[

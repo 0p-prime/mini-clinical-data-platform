@@ -819,11 +819,12 @@ def _clean_observations(con: duckdb.DuckDBPyConnection) -> list[dict[str, Any]]:
 
 
 def verify_single_unit_per_lab_code(con: duckdb.DuckDBPyConnection, table: str = "clean.observations") -> list[tuple[str, int]]:
-    """Return any lab codes with more than one distinct unit after cleaning."""
+    """Return any numeric lab codes with more than one distinct unit after cleaning."""
     return con.execute(
         f"""
         SELECT code, COUNT(DISTINCT coalesce(unit, '<NULL>')) AS unit_count
         FROM {table}
+        WHERE value_type = 'numeric'
         GROUP BY code
         HAVING COUNT(DISTINCT coalesce(unit, '<NULL>')) > 1
         ORDER BY code

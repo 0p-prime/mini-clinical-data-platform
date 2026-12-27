@@ -91,16 +91,20 @@ REQUIRED_COLUMNS: dict[str, list[str]] = {
 
 # Known canonical units per LOINC code.
 CANONICAL_UNITS: dict[str, str] = {
-    "4548-4": "%",          # Hemoglobin A1c
-    "10834-0": "g/dL",      # Globulin (g/L < 10 treated as mislabelled g/dL; >= 10 divided by 10)
-    "2339-0": "mg/dL",      # Glucose
-    "2093-3": "mg/dL",      # Total Cholesterol
-    "2085-9": "mg/dL",      # HDL Cholesterol
-    "18262-6": "mg/dL",     # LDL Cholesterol
-    "2571-8": "mg/dL",      # Triglycerides
-    "8310-5": "Cel",        # Body temperature
-    "29463-7": "kg",        # Body weight
-    "8302-2": "cm",         # Body height
+    "4548-4": "%",                  # Hemoglobin A1c
+    "10834-0": "g/dL",              # Globulin (g/L < 10 treated as mislabelled g/dL; >= 10 divided by 10)
+    "33914-3": "mL/min/{1.73_m2}",  # eGFR (prevents modal unit flipping to mL/min on subsets)
+    "1742-6": "U/L",                # ALT
+    "1920-8": "U/L",                # AST
+    "6768-6": "U/L",                # ALP
+    "2339-0": "mg/dL",              # Glucose
+    "2093-3": "mg/dL",              # Total Cholesterol
+    "2085-9": "mg/dL",              # HDL Cholesterol
+    "18262-6": "mg/dL",             # LDL Cholesterol
+    "2571-8": "mg/dL",              # Triglycerides
+    "8310-5": "Cel",                # Body temperature
+    "29463-7": "kg",                # Body weight
+    "8302-2": "cm",                 # Body height
 }
 
 # Unit text normalization aliases (case/spelling variants representing the same unit).

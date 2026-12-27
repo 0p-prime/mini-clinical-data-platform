@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import duckdb
+import pandas as pd
 
 from src.config import REQUIRED_COLUMNS
 
@@ -149,12 +150,39 @@ def _load_csv_python_fallback(
     )
     col_idx = [header.index(c) for c in expected_cols]
     expected_len = len(header)
-    placeholders = ", ".join(["?"] * (len(expected_cols) + 2))
-    insert_sql = f"INSERT INTO {stage_table} VALUES ({placeholders})"
+    col_names = ["_source_row", "_rejected_reason", *expected_cols]
 
     valid_batch: list[tuple[Any, ...]] = []
     reject_batch: list[tuple[str, str, int, str, str]] = []
     reject_count = 0
+
+    def _flush_valid() -> None:
+        if not valid_batch:
+            return
+        df = pd.DataFrame(valid_batch, columns=col_names)
+        con.register("_df_ingest_batch", df)
+        try:
+            select_cols = ", ".join(
+                ["CAST(_source_row AS BIGINT)", "CAST(_rejected_reason AS VARCHAR)"]
+                + [f'CAST("{c}" AS VARCHAR)' for c in expected_cols]
+            )
+            con.execute(f"INSERT INTO {stage_table} SELECT {select_cols} FROM _df_ingest_batch")
+        finally:
+            con.unregister("_df_ingest_batch")
+        valid_batch.clear()
+
+    def _flush_rejects() -> None:
+        if not reject_batch:
+            return
+        df = pd.DataFrame(reject_batch, columns=["stage", "source_file", "source_row", "reason", "detail"])
+        con.register("_df_reject_batch", df)
+        try:
+            con.execute(
+                "INSERT INTO audit.rejected_rows SELECT stage, source_file, CAST(source_row AS BIGINT), reason, detail FROM _df_reject_batch"
+            )
+        finally:
+            con.unregister("_df_reject_batch")
+        reject_batch.clear()
 
     with csv_path.open("r", encoding="utf-8-sig", newline="") as fh:
         reader = csv.reader(fh)
@@ -168,17 +196,13 @@ def _load_csv_python_fallback(
             else:
                 values = [row[i] if row[i] != "" else None for i in col_idx]
                 valid_batch.append((row_num, None, *values))
-            if len(valid_batch) >= 10000:
-                con.executemany(insert_sql, valid_batch)
-                valid_batch.clear()
-            if len(reject_batch) >= 5000:
-                con.executemany("INSERT INTO audit.rejected_rows VALUES (?, ?, ?, ?, ?)", reject_batch)
-                reject_batch.clear()
+            if len(valid_batch) >= 25000:
+                _flush_valid()
+            if len(reject_batch) >= 10000:
+                _flush_rejects()
 
-    if valid_batch:
-        con.executemany(insert_sql, valid_batch)
-    if reject_batch:
-        con.executemany("INSERT INTO audit.rejected_rows VALUES (?, ?, ?, ?, ?)", reject_batch)
+    _flush_valid()
+    _flush_rejects()
     return reject_count
 
 

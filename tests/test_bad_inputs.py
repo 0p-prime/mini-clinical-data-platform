@@ -75,8 +75,9 @@ def _build_bad_input_dataset(tmp_path: Path) -> tuple[Path, Path, Path, Path]:
     # Bad input 4: Exact duplicate observation (must be removed AND logged in audit.rejected_rows).
     observations.append(["2020-01-11T01:00:00Z", "GOOD-0", "EO-0", "4548-4", "HbA1c", "5.8", "%", "numeric"])
 
-    # Bad input 5: Malformed CSV row in conditions (wrong column count).
+    # Bad input 5: Malformed CSV rows (too few columns in conditions; too many columns in patients).
     conditions.append(["only", "two"])
+    patients.append(["extra"] * (len(REQUIRED_COLUMNS["patients"]) + 3))
 
     # Bad input 6: Patient under 18, same-day HbA1c, and exact 5.7% HbA1c (none should count).
     patients.append(_patient_row("MINOR-PAT", "2002-01-11"))
@@ -112,8 +113,9 @@ def test_pipeline_defends_against_all_bad_inputs_and_attacks(tmp_path: Path) -> 
     export_research_db(con, research_db)
     scan = run_privacy_canary_scan(con, research_db, log_dir=log_dir)
 
-    # 1. Ingestion rejects impossible dates and malformed CSV row.
+    # 1. Ingestion rejects impossible dates and malformed CSV rows.
     assert ingest_summary["tables"]["patients"]["reasons"]["invalid_birthdate"] == 1
+    assert ingest_summary["tables"]["patients"]["reasons"]["malformed_csv_row"] == 1
     assert ingest_summary["tables"]["conditions"]["reasons"]["malformed_csv_row"] == 1
     assert ingest_summary["tables"]["observations"]["reasons"]["invalid_date"] == 1
 

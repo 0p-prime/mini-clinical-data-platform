@@ -74,6 +74,12 @@ def test_clean_rules_dedup_brand_units_orphan_and_stop_before_start(tmp_path: Pa
             ["2020-07-01T08:00:00Z", "P1", "", "10834-0", "Globulin [Mass/volume] in Serum by calculation", "3.0", "g/L", "numeric"],
             ["2020-07-02T08:00:00Z", "P1", "", "10834-0", "Globulin [Mass/volume] in Serum by calculation", "30", "g/L", "numeric"],
             ["2020-07-03T08:00:00Z", "P1", "", "10834-0", "Globulin", "3.1", "g/dL", "numeric"],
+            # Majority mL/min on 33914-3 must still target canonical mL/min/{1.73_m2} (never falsely rejected).
+            ["2020-07-04T08:00:00Z", "P1", "", "33914-3", "GFR", "85", "mL/min", "numeric"],
+            ["2020-07-05T08:00:00Z", "P1", "", "33914-3", "GFR", "88", "mL/min", "numeric"],
+            # Text code with mixed blank unit and {nominal} must not fail numeric single-unit check.
+            ["2020-07-06T08:00:00Z", "P1", "", "5767-9", "Appearance of Urine", "Clear", "{nominal}", "text"],
+            ["2020-07-07T08:00:00Z", "P1", "", "5767-9", "Appearance of Urine", "Clear", "", "text"],
         ],
     )
 
@@ -86,7 +92,7 @@ def test_clean_rules_dedup_brand_units_orphan_and_stop_before_start(tmp_path: Pa
         "patients": 1,
         "conditions": 1,
         "medications": 1,
-        "observations": 6,
+        "observations": 10,
     }
     assert rule_map[("patients", "exact_duplicate")] == 1
     assert rule_map[("conditions", "orphan_patient")] == 1
@@ -94,7 +100,7 @@ def test_clean_rules_dedup_brand_units_orphan_and_stop_before_start(tmp_path: Pa
     assert rule_map[("medications", "strip_brand_names")] == 1
     assert rule_map[("medications", "stop_before_start")] == 1
     assert rule_map[("observations", "exact_duplicate")] == 1
-    assert rule_map[("observations", "unit_converted")] == 3
+    assert rule_map[("observations", "unit_converted")] == 5
     assert rule_map[("observations", "incompatible_unit")] == 1
     assert rule_map[("observations", "out_of_range_value")] == 1
     assert rule_map[("observations", "post_death_admin_event")] == 1
@@ -124,10 +130,15 @@ def test_clean_rules_dedup_brand_units_orphan_and_stop_before_start(tmp_path: Pa
     ).fetchall()
     assert glob_rows == [(3.0, "g/dL"), (3.0, "g/dL"), (3.1, "g/dL")]
 
-    # Every lab code must have strictly one unit after cleaning.
+    gfr_rows = con.execute(
+        "SELECT value_num, unit FROM clean.observations WHERE code = '33914-3' ORDER BY obs_date"
+    ).fetchall()
+    assert gfr_rows == [(85.0, "mL/min/{1.73_m2}"), (88.0, "mL/min/{1.73_m2}")]
+
+    # Every numeric lab code must have strictly one unit after cleaning (text codes may have optional blank units).
     assert summary["single_unit_per_lab_code"] is True
     assert con.execute(
-        "SELECT code FROM clean.observations GROUP BY code HAVING COUNT(DISTINCT coalesce(unit, '<NULL>')) > 1"
+        "SELECT code FROM clean.observations WHERE value_type = 'numeric' GROUP BY code HAVING COUNT(DISTINCT coalesce(unit, '<NULL>')) > 1"
     ).fetchall() == []
 
     # Every removed row (including exact duplicates) must be recorded in audit.rejected_rows.
