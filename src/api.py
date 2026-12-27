@@ -9,7 +9,7 @@ import os
 import sqlite3
 import threading
 import zlib
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
@@ -123,7 +123,7 @@ class PersistentPrivacyGuard:
         return sqlite3.connect(str(self.state_db_path), timeout=10.0)
 
     def _init_db(self) -> None:
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS answered_queries (
@@ -152,6 +152,7 @@ class PersistentPrivacyGuard:
             "INSERT INTO api_audit_log (created_at, endpoint, outcome, internal_rule) VALUES (?, ?, ?, ?)",
             (datetime.now(timezone.utc).isoformat(), endpoint, outcome, internal_rule),
         )
+        conn.commit()
 
     def evaluate_and_record(
         self,
@@ -164,7 +165,7 @@ class PersistentPrivacyGuard:
         count = len(matched_pids)
         query_hash = hashlib.sha256(req_canonical.encode("utf-8")).hexdigest()
 
-        with self._lock, self._connect() as conn:
+        with self._lock, closing(self._connect()) as conn, conn:
             if count < self.min_cohort:
                 self._log_audit(conn, endpoint, "refused", "small_cell_suppression")
                 raise HTTPException(status_code=403, detail=PRIVACY_REFUSAL_DETAIL)

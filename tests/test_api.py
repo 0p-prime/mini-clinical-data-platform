@@ -233,3 +233,22 @@ def test_api_parameterized_research_question_guards(tmp_path: Path) -> None:
     # Invalid comparison / injection attempt -> 422.
     assert client.get("/api/research-question", params={"comparison": "neq"}).status_code == 422
     assert client.get("/api/research-question", params={"diagnosis_code": "44054006' OR 1=1"}).status_code == 422
+
+
+def test_refused_query_persists_in_api_audit_log(tmp_path: Path) -> None:
+    import sqlite3
+    from contextlib import closing
+
+    research_db = _build_fixture_research_db(tmp_path)
+    state_db = tmp_path / "api_state_audit.sqlite"
+    client = TestClient(create_app(research_db_path=research_db, state_db_path=state_db))
+
+    refused = client.post("/api/count", json={"condition_code": "44054006", "gender": "M"})
+    assert refused.status_code == 403
+    assert refused.json()["detail"] == PRIVACY_REFUSAL_DETAIL
+
+    with closing(sqlite3.connect(str(state_db))) as conn:
+        rows = conn.execute(
+            "SELECT endpoint, outcome, internal_rule FROM api_audit_log"
+        ).fetchall()
+    assert rows == [("/api/count", "refused", "small_cell_suppression")]

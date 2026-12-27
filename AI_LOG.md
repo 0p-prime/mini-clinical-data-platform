@@ -52,6 +52,10 @@ This log records only actual mistakes caught during implementation/testing and d
     - Generalized `src/query.py`, `src/api.py`, and `run.py` with `ResearchQuerySpec` (diagnosis code, drug name, lab code, comparison, threshold, min age), using pre-shift `age_at_start` for non-metformin drugs and shared unit normalization in pandas. One test key in `tests/test_query.py` failed after generalizing the funnel step label (`"4548-4 > 5.7 %..."`) and was updated. All 5 real-dataset checks matched across DuckDB `clean`, `research.duckdb`, and pandas raw-CSV.
     - Noted a minor Windows cleanup quirk when running inline tests (`with sqlite3.connect(...)` does not close the handle immediately on Windows until GC, triggering `WinError 32` in `TemporaryDirectory` exit).
 
+11. **Refusal audit rows rolled back and SQLite handles left open (found in a code review with Claude):**
+    - In `src/api.py`, `evaluate_and_record()` called `_log_audit()` and immediately raised `HTTPException(403)` inside `with self._connect() as conn:`. Because `sqlite3.Connection.__exit__()` rolls back on exceptions and never closes the connection, refusal rows were lost and handles leaked.
+    - **Fix:** Added `conn.commit()` at the end of `_log_audit()`, wrapped connections with `with closing(self._connect()) as conn, conn:` (keeping `self._lock` in `evaluate_and_record()`), and added `test_refused_query_persists_in_api_audit_log` in `tests/test_api.py`.
+
 ## Changes Made During Plan Review
 - **Pre-shift ages:** Computed `age_at_first_metformin`, `age_at_start`, and `age_at_obs` **before** date shifting so leap-year shifts cannot move a patient across the age-18 boundary.
 - **Zero silent drops:** Logged every removed row (including exact duplicates) into `audit.rejected_rows` and asserted `raw - clean == clean_rejected` per table.
