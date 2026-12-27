@@ -15,7 +15,7 @@ This log records only actual mistakes caught during implementation/testing and d
 2. **Globulin (`10834-0`) 10× unit-scaling bug caught during audit:**
    - The first fix above multiplied the `10` rows labelled `g/dL` (`2.4–4.0`) by `10.0` to match the `12,773` modal rows labelled `g/L` (`2.0–3.5`), producing `24.0–40.0` alongside `2.0–3.5`.
    - Normal adult serum globulin is `2.0–3.5 g/dL`; Synthea mislabelled `12,773` `g/dL` rows as `g/L`.
-   - **Fix:** Set `CANONICAL_UNITS["10834-0"] = "g/dL"` and relabelled `g/L` -> `g/dL` with factor `1.0` so all `12,783` rows stay on `2.0–4.0 g/dL`, and updated the rule description and docs to distinguish relabelling from numeric conversion.
+   - **Fix:** Set `CANONICAL_UNITS["10834-0"] = "g/dL"`. Initially relabelled all `10834-0` `g/L` rows with factor `1.0`; then refined so values `< 10` are assumed mislabelled `g/dL` (factor `1.0`) while values `>= 10` divide by `10` to handle valid `g/L` rows in other folders (tested with `3.0 g/L -> 3.0 g/dL` and `30 g/L -> 3.0 g/dL`). Updated the rule description and docs to distinguish relabelling from numeric conversion.
 
 3. **DuckDB `read_csv` delimiter sniffing on malformed CSV rows:**
    - In `test_ingest_handles_malformed_csv_row_count`, a 2-column line (`broken,row`) caused DuckDB `read_csv(..., strict_mode=true)` to sniff the wrong delimiter and parse the entire comma-separated header as one column instead of raising.

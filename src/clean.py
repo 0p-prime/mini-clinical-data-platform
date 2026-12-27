@@ -34,8 +34,8 @@ UNIT_CONVERSION_SQL: dict[tuple[str, str], tuple[str, str]] = {
     ("1920-8", "[iU]/L"): ("U/L", "{v}"),
     ("6768-6", "[iU]/L"): ("U/L", "{v}"),
     # Synthea stores 10834-0 Globulin as 2.0-3.5 labelled 'g/L' (actual serum globulin scale is g/dL).
-    # Relabel 'g/L' -> 'g/dL' (factor=1.0) to match the 2.4-4.0 'g/dL' rows instead of multiplying by 10x.
-    ("10834-0", "g/L"): ("g/dL", "{v}"),
+    # Heuristic: values < 10 are treated as mislabelled g/dL (factor=1.0); values >= 10 are converted g/L -> g/dL (/10).
+    ("10834-0", "g/L"): ("g/dL", "CASE WHEN {v} < 10 THEN {v} ELSE round({v} / 10.0, 4) END"),
 }
 
 
