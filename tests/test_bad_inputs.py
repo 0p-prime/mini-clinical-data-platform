@@ -91,6 +91,11 @@ def _build_bad_input_dataset(tmp_path: Path) -> tuple[Path, Path, Path, Path]:
     observations.append(["2020-01-10T23:00:00Z", "EXACT57-PAT", "EO-57a", "4548-4", "HbA1c", "8.0", "%", "numeric"])  # same day
     observations.append(["2020-01-11T01:00:00Z", "EXACT57-PAT", "EO-57b", "4548-4", "HbA1c", "5.7", "%", "numeric"])  # exact 5.7
 
+    # 10 extra non-qualifying background patients so total (25) - qualifying (12) = 13 >= 10
+    # (prevents the known-total complement guard from refusing the 12-patient cohort).
+    for i in range(10):
+        patients.append(_patient_row(f"BG-{i}", "1990-01-01", gender="F"))
+
     _write_csv(data_dir / "patients.csv", REQUIRED_COLUMNS["patients"], patients)
     _write_csv(data_dir / "conditions.csv", REQUIRED_COLUMNS["conditions"], conditions)
     _write_csv(data_dir / "medications.csv", REQUIRED_COLUMNS["medications"], medications)

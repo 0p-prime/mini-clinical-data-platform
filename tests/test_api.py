@@ -164,3 +164,47 @@ def test_root_ui_loads(tmp_path: Path) -> None:
     import sqlite3
     with sqlite3.connect(str(state_db)) as conn:
         assert conn.execute("SELECT COUNT(*) FROM answered_queries").fetchone()[0] == 0
+
+
+def test_api_refuses_count_subtractable_from_known_total(tmp_path: Path) -> None:
+    data_dir = tmp_path / "comp_data"
+    data_dir.mkdir()
+    # 20 total patients: 17 F, 3 M (so count(F)=17 exposes 20-17=3 M via known total 20!).
+    patients, conditions = [], []
+    for i in range(20):
+        pid = f"CP-{i}"
+        gender = "M" if i < 3 else "F"
+        patients.append(_patient_row(pid, "1980-01-01", gender=gender))
+        # Also give 10 patients condition 44054006 (20-10=10 >= 10 -> allowed!).
+        if i < 10:
+            conditions.append(["2019-01-01", "", pid, f"CE-{i}", "44054006", "Diabetes"])
+
+    _write_csv(data_dir / "patients.csv", REQUIRED_COLUMNS["patients"], patients)
+    _write_csv(data_dir / "conditions.csv", REQUIRED_COLUMNS["conditions"], conditions)
+    _write_csv(data_dir / "medications.csv", REQUIRED_COLUMNS["medications"], [])
+    _write_csv(data_dir / "observations.csv", REQUIRED_COLUMNS["observations"], [])
+
+    con = duckdb.connect()
+    ingest_data(con, data_dir)
+    clean_data(con)
+    build_private_schema(con, salt="complement-test-salt")
+    research_db = tmp_path / "comp_research.duckdb"
+    export_research_db(con, research_db)
+    con.close()
+
+    client = TestClient(create_app(research_db_path=research_db, state_db_path=tmp_path / "comp_state.sqlite"))
+
+    # Direct small count (3 M) -> 403 uniform refusal.
+    r_m = client.post("/api/count", json={"gender": "M"})
+    assert r_m.status_code == 403
+    assert r_m.json()["detail"] == PRIVACY_REFUSAL_DETAIL
+
+    # Complement count (17 F, leaving 20-17=3) -> 403 uniform refusal!
+    r_f = client.post("/api/count", json={"gender": "F"})
+    assert r_f.status_code == 403
+    assert r_f.json()["detail"] == PRIVACY_REFUSAL_DETAIL
+
+    # Boundary allowed: 10 patients (20-10=10 >= 10) -> 200.
+    r_ok = client.post("/api/count", json={"condition_code": "44054006"})
+    assert r_ok.status_code == 200
+    assert r_ok.json()["count"] == 10
