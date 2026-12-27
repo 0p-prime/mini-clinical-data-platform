@@ -9,10 +9,13 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-load_dotenv(PROJECT_ROOT / ".env")
+DEFAULT_ENV_PATH = PROJECT_ROOT / ".env"
+load_dotenv(DEFAULT_ENV_PATH)
 
 DEFAULT_DATA_DIR = PROJECT_ROOT / "data" / "coherent-clinical-data-csv"
 DEFAULT_DB_PATH = PROJECT_ROOT / "clinical_platform.duckdb"
+DEFAULT_RESEARCH_DB_PATH = PROJECT_ROOT / "research.duckdb"
+DEFAULT_API_STATE_PATH = PROJECT_ROOT / "api_state.sqlite"
 DEFAULT_LOG_DIR = PROJECT_ROOT / "logs"
 DEFAULT_OUTPUT_DIR = PROJECT_ROOT / "outputs"
 
@@ -86,8 +89,7 @@ REQUIRED_COLUMNS: dict[str, list[str]] = {
     ],
 }
 
-# Known canonical units and exact linear conversions: (loinc_code, from_unit_lower) -> (canonical_unit, lambda v: ...)
-# Only mathematically exact, unambiguous conversions are allowed.
+# Known canonical units per LOINC code.
 CANONICAL_UNITS: dict[str, str] = {
     "4548-4": "%",          # Hemoglobin A1c
     "2339-0": "mg/dL",      # Glucose
@@ -127,11 +129,56 @@ UNIT_ALIASES: dict[str, str] = {
 }
 
 
-def get_pipeline_salt(explicit_salt: str | None = None) -> tuple[str, bool]:
-    """Return (salt, is_ephemeral). Never falls back to a hardcoded secret."""
+def _read_salt_from_env_file(env_path: Path) -> str:
+    if not env_path.is_file():
+        return ""
+    for line in env_path.read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if stripped.startswith("PIPELINE_SALT="):
+            return stripped.split("=", 1)[1].strip().strip('"').strip("'")
+    return ""
+
+
+def _write_salt_to_env_file(env_path: Path, salt: str) -> None:
+    env_path.parent.mkdir(parents=True, exist_ok=True)
+    if env_path.is_file():
+        lines = env_path.read_text(encoding="utf-8").splitlines()
+        new_lines = []
+        replaced = False
+        for line in lines:
+            if line.strip().startswith("PIPELINE_SALT="):
+                new_lines.append(f"PIPELINE_SALT={salt}")
+                replaced = True
+            else:
+                new_lines.append(line)
+        if not replaced:
+            new_lines.append(f"PIPELINE_SALT={salt}")
+        env_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+    else:
+        env_path.write_text(f"PIPELINE_SALT={salt}\n", encoding="utf-8")
+
+
+def get_pipeline_salt(
+    explicit_salt: str | None = None,
+    env_path: Path | None = None,
+) -> tuple[str, bool]:
+    """Return (salt, generated_now). Generates and saves PIPELINE_SALT to .env if missing."""
     if explicit_salt:
         return explicit_salt, False
+
     env_salt = os.getenv("PIPELINE_SALT", "").strip()
     if env_salt:
         return env_salt, False
-    return secrets.token_hex(32), True
+
+    target_env = env_path if env_path is not None else DEFAULT_ENV_PATH
+    file_salt = _read_salt_from_env_file(target_env)
+    if file_salt:
+        os.environ["PIPELINE_SALT"] = file_salt
+        return file_salt, False
+
+    generated = secrets.token_hex(32)
+    _write_salt_to_env_file(target_env, generated)
+    os.environ["PIPELINE_SALT"] = generated
+    return generated, True
