@@ -208,3 +208,28 @@ def test_api_refuses_count_subtractable_from_known_total(tmp_path: Path) -> None
     r_ok = client.post("/api/count", json={"condition_code": "44054006"})
     assert r_ok.status_code == 200
     assert r_ok.json()["count"] == 10
+
+
+def test_api_parameterized_research_question_guards(tmp_path: Path) -> None:
+    research_db = _build_fixture_research_db(tmp_path)
+    state_db = tmp_path / "api_state_param.sqlite"
+    client = TestClient(create_app(research_db_path=research_db, state_db_path=state_db))
+
+    # Default reproduces 15 (27-15=12 >= 10).
+    r_def = client.get("/api/research-question")
+    assert r_def.status_code == 200
+    assert r_def.json()["count"] == 15
+
+    # Adjacent threshold (>6.0 -> 12, diff=3 from 15) -> blocked by differencing guard (uniform 403).
+    r_diff = client.get("/api/research-question", params={"comparison": "gt", "threshold": 6.0})
+    assert r_diff.status_code == 403
+    assert r_diff.json()["detail"] == PRIVACY_REFUSAL_DETAIL
+
+    # Under-10 custom question (<= 6.0 -> 3) -> blocked (uniform 403).
+    r_small = client.get("/api/research-question", params={"comparison": "lte", "threshold": 6.0})
+    assert r_small.status_code == 403
+    assert r_small.json()["detail"] == PRIVACY_REFUSAL_DETAIL
+
+    # Invalid comparison / injection attempt -> 422.
+    assert client.get("/api/research-question", params={"comparison": "neq"}).status_code == 422
+    assert client.get("/api/research-question", params={"diagnosis_code": "44054006' OR 1=1"}).status_code == 422

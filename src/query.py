@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import csv
 import json
+import math
 import re
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -12,16 +14,120 @@ import duckdb
 import pandas as pd
 
 from src.config import (
+    CANONICAL_UNITS,
     DIABETES_SNOMED_CODE,
     HBA1C_LOINC_CODE,
     HBA1C_THRESHOLD,
     METFORMIN_KEYWORD,
     MIN_ADULT_AGE,
     MIN_COHORT_SIZE,
+    UNIT_ALIASES,
 )
 
 BRAND_BRACKET_RE = re.compile(r"\s*\[[^\]]*\]")
 MULTISPACE_RE = re.compile(r"\s+")
+
+ALLOWED_COMPARISONS: dict[str, str] = {
+    "gt": ">",
+    "gte": ">=",
+    "lt": "<",
+    "lte": "<=",
+    "eq": "=",
+}
+
+
+@dataclass(frozen=True)
+class ResearchQuerySpec:
+    """Parameterized cohort research question. Defaults match Problem 3."""
+
+    diagnosis_code: str = DIABETES_SNOMED_CODE
+    drug_name: str = METFORMIN_KEYWORD
+    lab_code: str = HBA1C_LOINC_CODE
+    comparison: str = "gt"
+    threshold: float = HBA1C_THRESHOLD
+    min_age: int = MIN_ADULT_AGE
+
+    def __post_init__(self) -> None:
+        if not self.diagnosis_code.strip():
+            raise ValueError("diagnosis_code must not be blank.")
+        if not self.drug_name.strip():
+            raise ValueError("drug_name must not be blank.")
+        if not self.lab_code.strip():
+            raise ValueError("lab_code must not be blank.")
+        if self.comparison not in ALLOWED_COMPARISONS:
+            raise ValueError(f"Unsupported comparison: {self.comparison!r}")
+        if not math.isfinite(self.threshold):
+            raise ValueError("threshold must be a finite number.")
+        if self.min_age < 0 or self.min_age > 120:
+            raise ValueError("min_age must be between 0 and 120.")
+
+    @property
+    def drug_keyword(self) -> str:
+        return self.drug_name.strip().lower()
+
+    def describe(self) -> str:
+        op_sym = ALLOWED_COMPARISONS[self.comparison]
+        unit = CANONICAL_UNITS.get(self.lab_code.strip(), "")
+        unit_suffix = f" {unit}" if unit else ""
+        return (
+            f"Patients aged >= {self.min_age} when starting '{self.drug_keyword}', "
+            f"with diagnosis {self.diagnosis_code.strip()}, and at least one "
+            f"{self.lab_code.strip()} {op_sym} {self.threshold}{unit_suffix} "
+            f"on a later calendar day than first '{self.drug_keyword}' start."
+        )
+
+
+def _compare(val: float, comparison: str, threshold: float) -> bool:
+    if comparison == "gt":
+        return val > threshold
+    if comparison == "gte":
+        return val >= threshold
+    if comparison == "lt":
+        return val < threshold
+    if comparison == "lte":
+        return val <= threshold
+    return val == threshold
+
+
+def _normalize_obs_value_py(code: str, val: float, unit_raw: str) -> tuple[float, str] | None:
+    """Mirror clean.py unit alias, relabelling, exact conversions, and plausibility checks."""
+    unit_stripped = unit_raw.strip()
+    if not unit_stripped or unit_stripped.lower() == "null":
+        return None
+    unit = UNIT_ALIASES.get(unit_stripped.lower(), unit_stripped)
+
+    if code == "4548-4" and unit == "mmol/mol":
+        val, unit = round((val / 10.929) + 2.15, 4), "%"
+    elif code == "2339-0" and unit == "mmol/L":
+        val, unit = round(val * 18.0182, 4), "mg/dL"
+    elif code in ("2093-3", "2085-9", "18262-6") and unit == "mmol/L":
+        val, unit = round(val * 38.67, 4), "mg/dL"
+    elif code == "2571-8" and unit == "mmol/L":
+        val, unit = round(val * 88.57, 4), "mg/dL"
+    elif code == "8310-5" and unit == "[degF]":
+        val, unit = round((val - 32.0) * 5.0 / 9.0, 4), "Cel"
+    elif code == "29463-7" and unit == "[lb_av]":
+        val, unit = round(val * 0.45359237, 4), "kg"
+    elif code == "8302-2" and unit == "m":
+        val, unit = round(val * 100.0, 4), "cm"
+    elif code == "8302-2" and unit == "[in_i]":
+        val, unit = round(val * 2.54, 4), "cm"
+    elif code == "33914-3" and unit == "mL/min":
+        unit = "mL/min/{1.73_m2}"
+    elif code in ("1742-6", "1920-8", "6768-6") and unit == "[iU]/L":
+        unit = "U/L"
+    elif code == "10834-0" and unit == "g/L":
+        val = val if val < 10 else round(val / 10.0, 4)
+        unit = "g/dL"
+
+    canon = CANONICAL_UNITS.get(code)
+    if canon is not None and unit != canon:
+        return None
+    if code == HBA1C_LOINC_CODE and (val <= 0 or val > 30):
+        return None
+    if code in ("29463-7", "8302-2", "2339-0") and val <= 0:
+        return None
+    return val, unit
 
 
 def safe_display_count(count: int) -> str:
@@ -62,6 +168,7 @@ def run_research_query_duckdb(
     con: duckdb.DuckDBPyConnection,
     schema: str = "clean",
     *,
+    spec: ResearchQuerySpec | None = None,
     patient_table: str = "patients",
     condition_table: str = "conditions",
     medication_table: str = "medications",
@@ -69,9 +176,11 @@ def run_research_query_duckdb(
 ) -> dict[str, Any]:
     """Compute the research question answer and funnel steps using DuckDB SQL.
 
-    On `private` schema (or standalone `research.duckdb`), uses pre-shift `age_at_first_metformin`
-    so leap-year date shifts cannot alter the >= 18 age boundary.
+    On `private` schema (or standalone `research.duckdb`), uses pre-shift integer ages
+    (`age_at_first_metformin` for metformin, else `arg_min(age_at_start, start_date)`)
+    so leap-year date shifts cannot alter the minimum-age boundary.
     """
+    q = spec if spec is not None else ResearchQuerySpec()
     prefix = f"{schema}." if schema else ""
     p_tbl = f"{prefix}{patient_table}"
     c_tbl = f"{prefix}{condition_table}"
@@ -79,76 +188,100 @@ def run_research_query_duckdb(
     o_tbl = f"{prefix}{observation_table}"
 
     p_cols = {r[0] for r in con.execute(f"DESCRIBE {p_tbl}").fetchall()}
-    has_preshift_age = "age_at_first_metformin" in p_cols
+    m_cols = {r[0] for r in con.execute(f"DESCRIBE {m_tbl}").fetchall()}
     pid_col = "patient_pid" if "patient_pid" in p_cols else "patient_id"
+    op_sql = ALLOWED_COMPARISONS[q.comparison]
+    use_metformin_preshift = (
+        q.drug_keyword == METFORMIN_KEYWORD and "age_at_first_metformin" in p_cols
+    )
+    use_med_preshift = (not use_metformin_preshift) and ("age_at_start" in m_cols)
 
-    if has_preshift_age:
-        age_filter_sql = f"p.age_at_first_metformin >= {MIN_ADULT_AGE}"
+    first_drug_age_select = (
+        ", arg_min(age_at_start, start_date) AS pre_shift_age" if use_med_preshift else ""
+    )
+    if use_metformin_preshift:
+        age_filter_sql = "p.age_at_first_metformin >= ?"
+    elif use_med_preshift:
+        age_filter_sql = "fm.pre_shift_age >= ?"
     else:
-        age_filter_sql = f"""
+        age_filter_sql = """
             (
-                year(fm.first_metformin_date) - year(p.birthdate)
+                year(fm.first_drug_date) - year(p.birthdate)
                 - CASE
-                    WHEN (month(fm.first_metformin_date), day(fm.first_metformin_date))
+                    WHEN (month(fm.first_drug_date), day(fm.first_drug_date))
                          < (month(p.birthdate), day(p.birthdate))
                     THEN 1 ELSE 0
                   END
-            ) >= {MIN_ADULT_AGE}
+            ) >= ?
         """
 
+    canon_unit = CANONICAL_UNITS.get(q.lab_code.strip())
+    unit_clause = "AND o.unit = ?" if canon_unit is not None else ""
+    params: list[Any] = [
+        q.diagnosis_code.strip(),
+        f"%{q.drug_keyword}%",
+        int(q.min_age),
+        q.lab_code.strip(),
+    ]
+    if canon_unit is not None:
+        params.append(canon_unit)
+    params.append(float(q.threshold))
+
     sql = f"""
-        WITH diabetes AS (
+        WITH diag AS (
             SELECT DISTINCT {pid_col} AS pid
             FROM {c_tbl}
             WHERE code = ?
         ),
-        first_met AS (
+        first_drug AS (
             SELECT
                 {pid_col} AS pid,
-                MIN(start_date) AS first_metformin_date
+                MIN(start_date) AS first_drug_date{first_drug_age_select}
             FROM {m_tbl}
             WHERE lower(generic_drug_name) LIKE ?
             GROUP BY 1
         ),
-        diab_and_met AS (
-            SELECT d.pid, fm.first_metformin_date
-            FROM diabetes d
-            JOIN first_met fm ON fm.pid = d.pid
+        diag_and_drug AS (
+            SELECT d.pid, fd.first_drug_date{', fd.pre_shift_age' if use_med_preshift else ''}
+            FROM diag d
+            JOIN first_drug fd ON fd.pid = d.pid
         ),
-        adults AS (
-            SELECT fm.pid, fm.first_metformin_date
-            FROM diab_and_met fm
+        age_ok AS (
+            SELECT fm.pid, fm.first_drug_date
+            FROM diag_and_drug fm
             JOIN {p_tbl} p ON p.{pid_col} = fm.pid
             WHERE {age_filter_sql}
         ),
-        with_high_hba1c AS (
+        with_lab AS (
             SELECT DISTINCT a.pid
-            FROM adults a
+            FROM age_ok a
             JOIN {o_tbl} o ON o.{pid_col} = a.pid
             WHERE o.code = ?
               AND o.value_type = 'numeric'
-              AND o.unit = '%'
-              AND o.obs_date > a.first_metformin_date
-              AND o.value_num > ?
+              {unit_clause}
+              AND o.obs_date > a.first_drug_date
+              AND o.value_num {op_sql} ?
         )
         SELECT
             (SELECT COUNT(*) FROM {p_tbl}) AS total_patients,
-            (SELECT COUNT(*) FROM diabetes) AS diabetes_patients,
-            (SELECT COUNT(*) FROM diab_and_met) AS diabetes_and_metformin,
-            (SELECT COUNT(*) FROM adults) AS adults_at_first_metformin,
-            (SELECT COUNT(*) FROM with_high_hba1c) AS final_answer
+            (SELECT COUNT(*) FROM diag) AS diag_patients,
+            (SELECT COUNT(*) FROM diag_and_drug) AS diag_and_drug,
+            (SELECT COUNT(*) FROM age_ok) AS age_ok_patients,
+            (SELECT COUNT(*) FROM with_lab) AS final_answer
     """
-    row = con.execute(
-        sql,
-        [DIABETES_SNOMED_CODE, f"%{METFORMIN_KEYWORD}%", HBA1C_LOINC_CODE, HBA1C_THRESHOLD],
-    ).fetchone()
+    row = con.execute(sql, params).fetchone()
 
     steps = [
         ("All patients", int(row[0])),
-        ("Type 2 diabetes (SNOMED 44054006)", int(row[1])),
-        ("Diabetes + metformin", int(row[2])),
-        ("Age >= 18 at first metformin", int(row[3])),
-        ("HbA1c > 5.7% after first metformin date", int(row[4])),
+        (f"Diagnosis ({q.diagnosis_code.strip()})", int(row[1])),
+        (f"Diagnosis + {q.drug_keyword}", int(row[2])),
+        (f"Age >= {q.min_age} at first {q.drug_keyword}", int(row[3])),
+        (
+            f"{q.lab_code.strip()} {op_sql} {q.threshold}"
+            + (f" {canon_unit}" if canon_unit else "")
+            + f" after first {q.drug_keyword} date",
+            int(row[4]),
+        ),
     ]
     return {
         "method": f"duckdb:{schema or 'default'}",
@@ -187,9 +320,18 @@ def _read_strict_csv_df(path: Path, usecols: list[str] | None = None) -> pd.Data
         return df[usecols] if usecols is not None else df
 
 
-def run_research_query_pandas_raw(data_dir: Path) -> dict[str, Any]:
+def run_research_query_pandas_raw(
+    data_dir: Path,
+    spec: ResearchQuerySpec | None = None,
+) -> dict[str, Any]:
     """Independently answer the research question by reading the ORIGINAL CSVs with pandas."""
+    q = spec if spec is not None else ResearchQuerySpec()
     data_dir = Path(data_dir)
+    diag_code = q.diagnosis_code.strip()
+    drug_kw = q.drug_keyword
+    lab_code = q.lab_code.strip()
+    op_sym = ALLOWED_COMPARISONS[q.comparison]
+    canon_unit = CANONICAL_UNITS.get(lab_code)
 
     patients = _read_strict_csv_df(data_dir / "patients.csv")
     patients = patients.drop_duplicates().copy()
@@ -206,7 +348,7 @@ def run_research_query_pandas_raw(data_dir: Path) -> dict[str, Any]:
     conditions["start_dt"] = _parse_iso_calendar_dates(conditions["START"])
     conditions = conditions[conditions["patient_id"].isin(valid_patients)].dropna(subset=["start_dt"])
     conditions = conditions[conditions["start_dt"] >= conditions["patient_id"].map(birth_map)]
-    diabetes_pids = set(conditions.loc[conditions["CODE"].str.strip() == DIABETES_SNOMED_CODE, "patient_id"])
+    diag_pids = set(conditions.loc[conditions["CODE"].str.strip() == diag_code, "patient_id"])
 
     medications = _read_strict_csv_df(data_dir / "medications.csv")
     medications = medications.drop_duplicates().copy()
@@ -215,19 +357,19 @@ def run_research_query_pandas_raw(data_dir: Path) -> dict[str, Any]:
     medications = medications[medications["patient_id"].isin(valid_patients)].dropna(subset=["start_dt"])
     medications = medications[medications["start_dt"] >= medications["patient_id"].map(birth_map)]
     medications["generic_name"] = medications["DESCRIPTION"].map(_normalize_generic_name_py)
-    met_rows = medications[medications["generic_name"].str.contains(METFORMIN_KEYWORD, regex=False)]
-    first_met_map = met_rows.groupby("patient_id")["start_dt"].min().to_dict()
+    drug_rows = medications[medications["generic_name"].str.contains(drug_kw, regex=False)]
+    first_drug_map = drug_rows.groupby("patient_id")["start_dt"].min().to_dict()
 
-    diab_and_met_pids = diabetes_pids & set(first_met_map.keys())
-    adult_met_dates = {
-        pid: first_met_map[pid]
-        for pid in diab_and_met_pids
-        if _age_at_date(birth_map[pid], first_met_map[pid]) >= MIN_ADULT_AGE
+    diag_and_drug_pids = diag_pids & set(first_drug_map.keys())
+    age_ok_dates = {
+        pid: first_drug_map[pid]
+        for pid in diag_and_drug_pids
+        if _age_at_date(birth_map[pid], first_drug_map[pid]) >= q.min_age
     }
 
     # Stream observations in chunks to keep memory modest on 1.5M+ rows.
     seen_obs: set[tuple[str, ...]] = set()
-    high_hba1c_pids: set[str] = set()
+    matched_pids: set[str] = set()
     obs_cols = ["DATE", "PATIENT", "ENCOUNTER", "CODE", "DESCRIPTION", "VALUE", "UNITS", "TYPE"]
     try:
         obs_iter = list(
@@ -243,11 +385,10 @@ def run_research_query_pandas_raw(data_dir: Path) -> dict[str, Any]:
         obs_iter = [_read_strict_csv_df(data_dir / "observations.csv", usecols=obs_cols)]
     for chunk in obs_iter:
         chunk = chunk.drop_duplicates()
-        # Filter early to target patients and HbA1c code for speed, while still checking exact duplicates/validity.
         subset = chunk[
-            (chunk["CODE"].str.strip() == HBA1C_LOINC_CODE)
+            (chunk["CODE"].str.strip() == lab_code)
             & (chunk["TYPE"].str.strip().str.lower() == "numeric")
-            & (chunk["PATIENT"].str.strip().isin(adult_met_dates.keys()))
+            & (chunk["PATIENT"].str.strip().isin(age_ok_dates.keys()))
         ]
         if subset.empty:
             continue
@@ -264,31 +405,31 @@ def run_research_query_pandas_raw(data_dir: Path) -> dict[str, Any]:
                 val = float(val_s.strip())
             except ValueError:
                 continue
-            if not pd.notna(val) or val in (float("inf"), float("-inf")):
+            if not math.isfinite(val):
                 continue
-            unit = unit_s.strip()
-            if unit.lower() in ("percent", "pct", "%"):
-                val_pct = val
-            elif unit == "mmol/mol":
-                val_pct = round((val / 10.929) + 2.15, 4)
-            else:
+            norm = _normalize_obs_value_py(lab_code, val, unit_s)
+            if norm is None:
                 continue
-            if val_pct <= 0 or val_pct > 30:
-                continue
-            if obs_dt > adult_met_dates[pid] and val_pct > HBA1C_THRESHOLD:
-                high_hba1c_pids.add(pid)
+            norm_val, _norm_unit = norm
+            if obs_dt > age_ok_dates[pid] and _compare(norm_val, q.comparison, q.threshold):
+                matched_pids.add(pid)
 
     steps = [
         ("All patients", len(valid_patients)),
-        ("Type 2 diabetes (SNOMED 44054006)", len(diabetes_pids)),
-        ("Diabetes + metformin", len(diab_and_met_pids)),
-        ("Age >= 18 at first metformin", len(adult_met_dates)),
-        ("HbA1c > 5.7% after first metformin date", len(high_hba1c_pids)),
+        (f"Diagnosis ({diag_code})", len(diag_pids)),
+        (f"Diagnosis + {drug_kw}", len(diag_and_drug_pids)),
+        (f"Age >= {q.min_age} at first {drug_kw}", len(age_ok_dates)),
+        (
+            f"{lab_code} {op_sym} {q.threshold}"
+            + (f" {canon_unit}" if canon_unit else "")
+            + f" after first {drug_kw} date",
+            len(matched_pids),
+        ),
     ]
     return {
         "method": "pandas:raw_csv",
-        "answer": len(high_hba1c_pids),
-        "display_answer": safe_display_count(len(high_hba1c_pids)),
+        "answer": len(matched_pids),
+        "display_answer": safe_display_count(len(matched_pids)),
         "raw_steps": steps,
         "safe_breakdown": safe_format_breakdown(steps),
     }
@@ -298,10 +439,12 @@ def reconcile_research_query(
     con: duckdb.DuckDBPyConnection,
     data_dir: Path,
     log_dir: Path | None = None,
+    spec: ResearchQuerySpec | None = None,
 ) -> dict[str, Any]:
     """Run DuckDB (clean.*) and independent pandas (raw CSVs), asserting exact agreement."""
-    duck_res = run_research_query_duckdb(con, schema="clean")
-    pandas_res = run_research_query_pandas_raw(data_dir)
+    q = spec if spec is not None else ResearchQuerySpec()
+    duck_res = run_research_query_duckdb(con, schema="clean", spec=q)
+    pandas_res = run_research_query_pandas_raw(data_dir, spec=q)
     matched = duck_res["answer"] == pandas_res["answer"]
     if not matched:
         raise RuntimeError(
@@ -326,10 +469,15 @@ def reconcile_research_query(
     )
 
     public_report = {
-        "question": (
-            "How many patients aged 18 or over when they started metformin, with type 2 diabetes, "
-            "had at least one HbA1c above 5.7% after their first metformin date?"
-        ),
+        "question": q.describe(),
+        "parameters": {
+            "diagnosis_code": q.diagnosis_code.strip(),
+            "drug_name": q.drug_keyword,
+            "lab_code": q.lab_code.strip(),
+            "comparison": q.comparison,
+            "threshold": q.threshold,
+            "min_age": q.min_age,
+        },
         "display_answer": duck_res["display_answer"],
         "methods_match": matched,
         "primary_method": duck_res["method"],

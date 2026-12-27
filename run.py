@@ -22,10 +22,15 @@ from src.config import (
     DEFAULT_LOG_DIR,
     DEFAULT_OUTPUT_DIR,
     DEFAULT_RESEARCH_DB_PATH,
+    DIABETES_SNOMED_CODE,
+    HBA1C_LOINC_CODE,
+    HBA1C_THRESHOLD,
+    METFORMIN_KEYWORD,
+    MIN_ADULT_AGE,
 )
 from src.ingest import ingest_data
 from src.privacy import build_private_schema, export_research_db, run_privacy_canary_scan
-from src.query import reconcile_research_query
+from src.query import ALLOWED_COMPARISONS, ResearchQuerySpec, reconcile_research_query
 
 
 def run_pipeline(
@@ -34,6 +39,7 @@ def run_pipeline(
     research_db_path: Path = DEFAULT_RESEARCH_DB_PATH,
     log_dir: Path = DEFAULT_LOG_DIR,
     output_dir: Path = DEFAULT_OUTPUT_DIR,
+    query_spec: ResearchQuerySpec | None = None,
 ) -> dict:
     """Execute ingestion, cleaning, query verification, pseudonymization, shifting, export, and canary scan."""
     data_dir = Path(data_dir)
@@ -61,7 +67,7 @@ def run_pipeline(
                 print(f"      - [{r['table']}] {r['rule']} ({r['action']}): {r['rows_affected']}")
 
         print("[3/5] Running research query + independent pandas raw-CSV verification ...")
-        query_report = reconcile_research_query(con, data_dir, log_dir=log_dir)
+        query_report = reconcile_research_query(con, data_dir, log_dir=log_dir, spec=query_spec)
         print(f"      - Answer: {query_report['display_answer']} (methods_match={query_report['methods_match']})")
         for step in query_report["safe_breakdown"]:
             print(f"      - {step['step']}: {step['display_count']} (change: {step['change_from_prev']})")
@@ -113,14 +119,29 @@ def main() -> None:
     parser.add_argument("--reset-query-history", action="store_true", help="Clear api_state.sqlite before serving (demo use only).")
     parser.add_argument("--host", default="127.0.0.1", help="API host when using --serve.")
     parser.add_argument("--port", type=int, default=8000, help="API port when using --serve.")
+    parser.add_argument("--diagnosis-code", default=DIABETES_SNOMED_CODE, help="SNOMED diagnosis code for the research query.")
+    parser.add_argument("--drug-name", default=METFORMIN_KEYWORD, help="Generic drug keyword for the research query.")
+    parser.add_argument("--lab-code", default=HBA1C_LOINC_CODE, help="LOINC lab code for the research query.")
+    parser.add_argument("--comparison", choices=sorted(ALLOWED_COMPARISONS.keys()), default="gt", help="Lab comparison operator.")
+    parser.add_argument("--threshold", type=float, default=HBA1C_THRESHOLD, help="Numeric lab threshold.")
+    parser.add_argument("--min-age", type=int, default=MIN_ADULT_AGE, help="Minimum age at first drug start.")
     args = parser.parse_args()
 
+    spec = ResearchQuerySpec(
+        diagnosis_code=args.diagnosis_code,
+        drug_name=args.drug_name,
+        lab_code=args.lab_code,
+        comparison=args.comparison,
+        threshold=args.threshold,
+        min_age=args.min_age,
+    )
     run_pipeline(
         data_dir=args.data,
         db_path=args.db,
         research_db_path=args.research_db,
         log_dir=args.logs,
         output_dir=args.outputs,
+        query_spec=spec,
     )
 
     if args.serve:

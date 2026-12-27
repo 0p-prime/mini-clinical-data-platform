@@ -401,22 +401,33 @@ def create_app(
         return _run_guarded("/api/count", req)
 
     @app.get("/api/research-question")
-    def research_question() -> dict[str, Any]:
-        """Canonical research question, enforced by the exact same under-10 and differencing checks."""
-        req = CountRequest(
-            condition_code=DIABETES_SNOMED_CODE,
-            drug_name=METFORMIN_KEYWORD,
-            min_age_at_first_drug=MIN_ADULT_AGE,
-            lab_code=HBA1C_LOINC_CODE,
-            lab_op="gt",
-            lab_value=HBA1C_THRESHOLD,
-            after_first_drug=True,
-        )
+    def research_question(
+        diagnosis_code: str = DIABETES_SNOMED_CODE,
+        drug_name: str = METFORMIN_KEYWORD,
+        lab_code: str = HBA1C_LOINC_CODE,
+        comparison: Literal["gt", "gte", "lt", "lte", "eq"] = "gt",
+        threshold: float = HBA1C_THRESHOLD,
+        min_age: int = MIN_ADULT_AGE,
+    ) -> dict[str, Any]:
+        """Parameterized research question, enforced by the exact same guards as /api/count."""
+        try:
+            req = CountRequest(
+                condition_code=diagnosis_code,
+                drug_name=drug_name.strip().lower(),
+                min_age_at_first_drug=min_age,
+                lab_code=lab_code,
+                lab_op=comparison,
+                lab_value=threshold,
+                after_first_drug=True,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         result = _run_guarded("/api/research-question", req)
         return {
             "question": (
-                "How many patients aged 18 or over when they started metformin, with type 2 diabetes, "
-                "had at least one HbA1c above 5.7% after their first metformin date?"
+                f"Patients aged >= {min_age} when starting '{req.drug_name}', "
+                f"with diagnosis {req.condition_code}, and at least one "
+                f"{req.lab_code} {_OP_SQL[comparison]} {threshold} after first drug date."
             ),
             **result,
         }
