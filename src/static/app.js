@@ -194,7 +194,7 @@
     if (activeStage === 2) {
       var sh = el("div", "row-between");
       sh.appendChild(el("h3", "", "Stage 03 — De-identification & Canary Audit"));
-      sh.appendChild(el("span", "meta-label", "Zero raw IDs or PII in research.duckdb"));
+      sh.appendChild(el("span", "meta-label", "Direct identifiers and location fields are removed or pseudonymised. Gender, race, ethnicity and shifted birth and death dates remain."));
       panel.appendChild(sh);
 
       var scan = (pipelineData.privacy && pipelineData.privacy.canary_scan) || {};

@@ -25,6 +25,7 @@
 }
 
 [data-theme="dark"] {
+  color-scheme: dark;
   --bg: #09090a;
   --surface: #151517;
   --soft: #1f1f22;
@@ -251,6 +252,7 @@ h3 {
 
 .card {
   background: var(--surface);
+  color: var(--text);
   border: 1.5px solid var(--border);
   border-radius: var(--r-lg);
   padding: 24px;
@@ -797,6 +799,11 @@ input[type="number"] {
 
 select:hover,
 input[type="number"]:hover { border-color: var(--border); }
+
+[data-theme="dark"] select option {
+  background: var(--surface);
+  color: var(--text);
+}
 
 .unit-tag {
   font-size: 0.72rem;
