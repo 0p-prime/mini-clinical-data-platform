@@ -18,7 +18,7 @@
     if (text !== undefined) n.textContent = text;
     return n;
   }
-  function fmt(n) { return Number(n).toLocaleString(); }
+  function fmt(n) { return Number(n).toLocaleString("en-US"); }
 
   function animateNumber(node, target) {
     var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
