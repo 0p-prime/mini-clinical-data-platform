@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Mini Clinical Data Platform</title>
+  <title>Dumroo — Clinical Cohort Console</title>
   <script>
     (function () {
       try {
@@ -18,130 +18,293 @@
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
-  <div class="page-bg" aria-hidden="true"></div>
-
   <header class="topbar">
     <div class="container topbar-inner">
-      <a class="brand" href="#top" aria-label="Mini Clinical Data Platform home">
+      <a class="brand" href="#overview">
         <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 3l7 3v5c0 4.8-3 8.8-7 10-4-1.2-7-5.2-7-10V6l7-3z"></path>
-            <path d="M8.5 12.2h2.1l1.1-2.4 1.5 4.4 1.1-2h1.4"></path>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 12h4l2.5-6 4 12 2.5-6H21"></path>
           </svg>
         </span>
-        <span class="brand-text">Clinical Data Platform</span>
+        <span class="brand-copy">
+          <span class="brand-title">Dumroo</span>
+          <span class="brand-sub">Clinical Data Platform</span>
+        </span>
       </a>
 
-      <nav class="topbar-actions" aria-label="Primary">
-        <span class="status-pill">
-          <span class="status-dot" aria-hidden="true"></span>
-          Aggregate-only API
-        </span>
-        <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle dark or light mode" title="Toggle theme">
-          <svg class="icon-sun" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="4"></circle>
-            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>
-          </svg>
-          <svg class="icon-moon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"></path>
-          </svg>
-        </button>
+      <nav class="section-nav" aria-label="Sections">
+        <a href="#overview" class="nav-link is-active" data-nav="overview">Overview</a>
+        <a href="#pipeline" class="nav-link" data-nav="pipeline">Pipeline</a>
+        <a href="#privacy" class="nav-link" data-nav="privacy">Privacy</a>
+        <a href="#query-guard" class="nav-link" data-nav="query-guard">Query Guard</a>
+        <a href="#bad-inputs" class="nav-link" data-nav="bad-inputs">Bad Inputs</a>
       </nav>
+
+      <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle dark or light mode" title="Toggle theme">
+        <svg class="icon-sun" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="4"></circle>
+          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>
+        </svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"></path>
+        </svg>
+      </button>
     </div>
   </header>
 
-  <main id="top" class="container main-stack">
-    <!-- 1. Hero -->
-    <section class="hero reveal" aria-labelledby="hero-title">
-      <p class="eyebrow">Privacy-Preserving Healthcare Analytics</p>
-      <h1 id="hero-title">Mini Clinical Data Platform</h1>
-      <p class="hero-subtitle">
-        Turns raw synthetic clinical CSVs into a cleaned, pseudonymized, date-shifted dataset queried solely as guarded patient counts.
-      </p>
-      <div class="hero-actions">
-        <a href="#research-question" class="btn btn-primary">Explore Research Question</a>
-        <a href="#query-builder" class="btn btn-secondary">Open Query Builder</a>
-      </div>
-    </section>
+  <main id="overview" class="container page">
+    <!-- 1. Overview Grid (7 + 5) -->
+    <section class="grid-12 section-anchor" aria-labelledby="rq-title">
+      <article class="card hero-card span-7">
+        <div class="hero-top">
+          <span class="eyebrow"><span class="eyebrow-dot"></span>Research Question</span>
+          <span class="meta-label">On-demand guarded query</span>
+        </div>
 
-    <!-- 2. Research Question Card -->
-    <section id="research-question" class="card rq-card reveal" aria-labelledby="rq-heading">
-      <div class="rq-content">
-        <div class="section-tag">Featured Cohort Query</div>
-        <h2 id="rq-heading">Research Question</h2>
-        <p class="rq-text">
+        <h1 id="rq-title" class="hero-question">
           How many patients aged 18 or over when they started metformin, with type 2 diabetes, had at least one HbA1c above 5.7% after their first metformin date?
+        </h1>
+
+        <p class="lead-note">
+          Served from the standalone read-only <code>research.duckdb</code> export. Nothing runs automatically when this page opens.
         </p>
-        <p class="muted-note">
-          Uses written calendar dates (SNOMED <code>44054006</code>, LOINC <code>4548-4</code> in %, pre-shift age &ge; 18). Nothing runs automatically on page load.
-        </p>
-        <div class="rq-controls">
+
+        <div id="hero-metric" class="hero-answer" aria-live="polite">
+          <span id="hero-number" class="hero-number is-idle">&mdash;</span>
+          <div class="hero-unit-wrap">
+            <strong>patients</strong>
+            <span id="hero-caption">click Show answer to run</span>
+          </div>
+        </div>
+
+        <div id="hero-refusal" class="refusal-box" role="status" aria-live="polite" hidden>
+          <span class="refusal-tag">Blocked</span>
+          <p><strong>Blocked to protect privacy.</strong> This query was refused. No count or reason is returned.</p>
+        </div>
+
+        <div class="hero-bottom">
           <button id="rq-btn" class="btn btn-primary" type="button">
-            <span class="btn-label">Show Answer</span>
+            <span class="btn-label">Show answer</span>
             <span class="spinner" aria-hidden="true"></span>
           </button>
+          <div class="spec-chips">
+            <span class="spec-chip">SNOMED <code>44054006</code></span>
+            <span class="spec-chip">LOINC <code>4548-4</code> (%)</span>
+            <span class="spec-chip">Pre-shift age &ge; 18</span>
+          </div>
+        </div>
+      </article>
+
+      <div class="span-5 kpi-grid" aria-label="Pipeline totals">
+        <button class="card kpi-card" type="button" data-jump="0">
+          <span class="kpi-label">Patients Screened</span>
+          <strong id="kpi-patients" class="kpi-val">&mdash;</strong>
+          <span class="kpi-sub">Loaded from patients.csv</span>
+        </button>
+
+        <button class="card kpi-card" type="button" data-jump="0">
+          <span class="kpi-label">Rows Processed</span>
+          <strong id="kpi-rows" class="kpi-val">&mdash;</strong>
+          <span class="kpi-sub">Across 4 clinical CSV files</span>
+        </button>
+
+        <button class="card kpi-card kpi-accent" type="button" data-jump="1">
+          <span class="kpi-label">Rows Rejected</span>
+          <strong id="kpi-rejected" class="kpi-val">&mdash;</strong>
+          <span class="kpi-sub">Every removal logged with reason</span>
+        </button>
+
+        <button class="card kpi-card" type="button" data-jump="2">
+          <span class="kpi-label">Canary Leaks</span>
+          <strong id="kpi-leaks" class="kpi-val">&mdash;</strong>
+          <span id="kpi-checks" class="kpi-sub">Privacy audit pending</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- 2. Pipeline Grid -->
+    <section id="pipeline" class="section section-anchor" aria-labelledby="pipeline-heading">
+      <div class="section-head">
+        <div>
+          <h2 id="pipeline-heading">Pipeline</h2>
+          <p class="section-sub">Click any stage card to inspect its real table counts, cleaning rules, and verification checks.</p>
+        </div>
+        <span class="count-tag">4 stages &middot; Use &larr; &rarr; keys</span>
+      </div>
+
+      <div class="grid-12" role="tablist" aria-label="Pipeline stages">
+        <button id="tab-stage-0" class="card span-3 stage-card is-active" type="button" role="tab" aria-selected="true" aria-controls="inspector-panel" data-stage="0">
+          <div class="stage-top">
+            <span class="stage-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <ellipse cx="12" cy="5.5" rx="7.5" ry="2.8"></ellipse>
+                <path d="M4.5 5.5v6.5c0 1.55 3.36 2.8 7.5 2.8s7.5-1.25 7.5-2.8V5.5"></path>
+                <path d="M4.5 12v6.5c0 1.55 3.36 2.8 7.5 2.8s7.5-1.25 7.5-2.8V12"></path>
+              </svg>
+            </span>
+            <span class="stage-step">01</span>
+          </div>
+          <h3>Ingest</h3>
+          <p class="stage-desc">Validates headers, dates, and numeric types.</p>
+          <div class="stage-stat">
+            <strong id="s1-kept">&mdash;</strong>
+            <span id="s1-rej" class="stat-muted">&mdash; rejected</span>
+          </div>
+        </button>
+
+        <button id="tab-stage-1" class="card span-3 stage-card" type="button" role="tab" aria-selected="false" aria-controls="inspector-panel" data-stage="1">
+          <div class="stage-top">
+            <span class="stage-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4 5h16l-6 7v6l-4-2v-4L4 5z"></path>
+              </svg>
+            </span>
+            <span class="stage-step">02</span>
+          </div>
+          <h3>Clean</h3>
+          <p class="stage-desc">Deduplicates rows and unifies lab units.</p>
+          <div class="stage-stat">
+            <strong id="s2-kept">&mdash;</strong>
+            <span id="s2-rej" class="stat-muted">&mdash; rejected</span>
+          </div>
+        </button>
+
+        <button id="tab-stage-2" class="card span-3 stage-card" type="button" role="tab" aria-selected="false" aria-controls="inspector-panel" data-stage="2">
+          <div class="stage-top">
+            <span class="stage-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 3l7 3v5c0 4.8-3 8.8-7 10-4-1.2-7-5.2-7-10V6l7-3z"></path>
+                <path d="M9 12l2 2 4-4"></path>
+              </svg>
+            </span>
+            <span class="stage-step">03</span>
+          </div>
+          <h3>De-identify</h3>
+          <p class="stage-desc">Hashes IDs, drops PII, and shifts dates.</p>
+          <div class="stage-stat">
+            <strong id="s3-kept">&mdash;</strong>
+            <span class="stat-muted">0 rejected</span>
+          </div>
+        </button>
+
+        <button id="tab-stage-3" class="card span-3 stage-card" type="button" role="tab" aria-selected="false" aria-controls="inspector-panel" data-stage="3">
+          <div class="stage-top">
+            <span class="stage-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4 19h16"></path>
+                <path d="M7 15v-4M12 15V7M17 15v-6"></path>
+              </svg>
+            </span>
+            <span class="stage-step">04</span>
+          </div>
+          <h3>Query</h3>
+          <p class="stage-desc">Counts checked by independent pandas run.</p>
+          <div class="stage-stat">
+            <strong id="s4-cohort">&mdash;</strong>
+            <span class="stat-muted">k = 10 guard</span>
+          </div>
+        </button>
+      </div>
+
+      <div id="inspector-panel" class="card inspector" role="tabpanel" aria-labelledby="tab-stage-0"></div>
+    </section>
+
+    <!-- 3. Privacy Grid (5 + 7) -->
+    <section id="privacy" class="section section-anchor" aria-labelledby="privacy-heading">
+      <div class="section-head">
+        <div>
+          <h2 id="privacy-heading">Privacy</h2>
+          <p class="section-sub">All identifying columns are removed or pseudonymised before exporting <code>research.duckdb</code>.</p>
         </div>
       </div>
 
-      <div id="rq-result" class="result-box result-idle" role="status" aria-live="polite">
-        <div class="result-placeholder">
-          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="11" cy="11" r="7"></circle>
-            <path d="M20 20l-3.5-3.5"></path>
-          </svg>
-          <p>Click <strong>Show Answer</strong> to run this query against the read-only research store.</p>
+      <div class="grid-12">
+        <div class="card span-5 priv-summary">
+          <h3>De-identified before analysis</h3>
+          <p class="priv-copy">
+            Patient, encounter, and payer IDs use HMAC-SHA256 with a local secret saved in <code>.env</code>. Each patient's dates shift by one fixed offset while preserving exact pre-shift ages.
+          </p>
+          <div class="priv-stats-grid">
+            <div class="priv-mini">
+              <strong id="priv-patients">&mdash;</strong>
+              <span>patients re-keyed</span>
+            </div>
+            <div class="priv-mini">
+              <strong id="priv-fields">&mdash;</strong>
+              <span>fields dropped</span>
+            </div>
+            <div class="priv-mini">
+              <strong id="priv-scan">&mdash;</strong>
+              <span>canary scan</span>
+            </div>
+            <div class="priv-mini">
+              <strong id="priv-shift">&mdash;</strong>
+              <span>shift invariant</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card span-7 priv-fields-card">
+          <div class="row-between">
+            <div>
+              <h3>Protected Fields</h3>
+              <p class="card-sub">Filter between hashed identifiers and removed patient attributes.</p>
+            </div>
+            <div class="pills" role="group" aria-label="Filter protected fields">
+              <button class="pill is-active" type="button" data-priv-filter="all">All</button>
+              <button class="pill" type="button" data-priv-filter="pseudonym">Hashed</button>
+              <button class="pill" type="button" data-priv-filter="dropped">Dropped</button>
+            </div>
+          </div>
+          <div id="privacy-chips" class="chip-grid"></div>
         </div>
       </div>
     </section>
 
-    <!-- 3. Query Builder -->
-    <section id="query-builder" class="card qb-card reveal" aria-labelledby="qb-heading">
+    <!-- 4. Query Guard Grid (7 + 5) -->
+    <section id="query-guard" class="section section-anchor" aria-labelledby="guard-heading">
       <div class="section-head">
         <div>
-          <div class="section-tag">Interactive Cohort Explorer</div>
-          <h2 id="qb-heading">Aggregate Query Builder</h2>
-          <p class="muted-note">
-            Filter options come from <code>/api/catalog</code>. Results come from <code>/api/count</code> as aggregate patient counts only.
-          </p>
+          <h2 id="guard-heading">Query Guard</h2>
+          <p class="section-sub">Build aggregate count queries from <code>/api/catalog</code>. Refusals never reveal the count or reason.</p>
         </div>
-        <span id="catalog-status" class="catalog-badge">Loading catalog&hellip;</span>
+        <span class="count-tag">Suppression threshold k = 10</span>
       </div>
 
-      <div class="qb-grid">
-        <form id="query-form" class="qb-form" novalidate>
-          <div class="field">
-            <label for="condition-select">Condition (SNOMED)</label>
-            <select id="condition-select" name="condition_code">
-              <option value="">Any condition</option>
-            </select>
-          </div>
-
-          <div class="field">
-            <label for="drug-select">Medication (generic name)</label>
-            <select id="drug-select" name="drug_name">
-              <option value="">Any medication</option>
-            </select>
-          </div>
-
-          <div class="field-row field-row-age">
-            <div class="field">
-              <label for="min-age">Min age at first drug</label>
-              <input id="min-age" name="min_age_at_first_drug" type="number" min="0" max="120" step="1" placeholder="e.g. 18">
-            </div>
-            <div class="field">
-              <label for="max-age">Max age at first drug</label>
-              <input id="max-age" name="max_age_at_first_drug" type="number" min="0" max="120" step="1" placeholder="optional">
+      <div class="grid-12">
+        <form id="query-form" class="card span-7 builder" novalidate>
+          <div class="preset-wrap">
+            <span class="preset-lbl">Presets</span>
+            <div class="pills">
+              <button type="button" class="pill" data-preset="diabetes">Diabetes</button>
+              <button type="button" class="pill" data-preset="diab_met">Diabetes + metformin</button>
+              <button type="button" class="pill" data-preset="hba1c_58">HbA1c &gt; 5.8%</button>
+              <button type="button" class="pill" data-preset="glucose_40">Glucose &gt; 126 (40+)</button>
             </div>
           </div>
 
-          <div class="field">
-            <label for="lab-select">Lab measurement (LOINC)</label>
-            <select id="lab-select" name="lab_code">
-              <option value="">Any lab measurement</option>
-            </select>
-          </div>
+          <div class="form-grid">
+            <div class="field col-2">
+              <label for="condition-select">Condition (SNOMED)</label>
+              <select id="condition-select" name="condition_code">
+                <option value="">Any condition</option>
+              </select>
+            </div>
 
-          <div class="field-row field-row-lab">
+            <div class="field col-2">
+              <label for="drug-select">Medication (generic name)</label>
+              <select id="drug-select" name="drug_name">
+                <option value="">Any medication</option>
+              </select>
+            </div>
+
+            <div class="field col-2">
+              <label for="lab-select">Lab measurement (LOINC)</label>
+              <select id="lab-select" name="lab_code">
+                <option value="">Any lab</option>
+              </select>
+            </div>
+
             <div class="field">
               <label for="lab-op">Operator</label>
               <select id="lab-op" name="lab_op">
@@ -153,141 +316,133 @@
                 <option value="eq">= Equal to</option>
               </select>
             </div>
+
             <div class="field">
-              <label for="lab-value">Value <span id="lab-unit" class="unit-chip" hidden></span></label>
+              <label for="lab-value">Value <span id="lab-unit" class="unit-tag" hidden></span></label>
               <input id="lab-value" name="lab_value" type="number" step="any" placeholder="e.g. 5.7">
+            </div>
+
+            <div class="field">
+              <label for="min-age">Min age at first drug</label>
+              <input id="min-age" name="min_age_at_first_drug" type="number" min="0" max="120" step="1" placeholder="e.g. 18">
+            </div>
+
+            <div class="field">
+              <label for="gender-select">Gender</label>
+              <select id="gender-select" name="gender">
+                <option value="">Any gender</option>
+                <option value="F">Female (F)</option>
+                <option value="M">Male (M)</option>
+              </select>
             </div>
           </div>
 
-          <label class="checkbox-field" for="after-first-drug">
+          <label class="check-row" for="after-first-drug">
             <input id="after-first-drug" name="after_first_drug" type="checkbox">
-            <span>Only count labs taken on a day after first medication start</span>
+            <span>Only labs taken after first medication calendar date</span>
           </label>
 
-          <div class="field">
-            <label for="gender-select">Gender</label>
-            <select id="gender-select" name="gender">
-              <option value="">Any gender</option>
-              <option value="F">Female (F)</option>
-              <option value="M">Male (M)</option>
-            </select>
-          </div>
+          <p id="form-error" class="form-error" role="alert" hidden></p>
 
-          <p id="form-error" class="inline-error" role="alert" hidden></p>
-
-          <div class="form-actions">
-            <button id="run-query-btn" class="btn btn-primary" type="submit">
-              <span class="btn-label">Run Count Query</span>
+          <div class="btn-row">
+            <button id="run-query-btn" class="btn btn-primary flex-1" type="submit">
+              <span class="btn-label">Run count</span>
               <span class="spinner" aria-hidden="true"></span>
             </button>
-            <button id="reset-form-btn" class="btn btn-ghost" type="button">Clear Filters</button>
+            <button id="reset-form-btn" class="btn btn-ghost" type="button">Clear</button>
           </div>
-
-          <p class="form-footnote">
-            On a fresh query history, run the Research Question first if you plan to compare cohorts &mdash; query order affects the privacy guard.
-          </p>
         </form>
 
-        <div id="qb-result" class="result-box qb-result result-idle" role="status" aria-live="polite">
-          <div class="result-placeholder">
-            <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M4 19h16"></path>
-              <path d="M7 15v-4M12 15V7M17 15v-6"></path>
-            </svg>
-            <p class="placeholder-title">No query run yet</p>
-            <p>Select one or more filters and click <strong>Run Count Query</strong>. Individual patient records are never returned.</p>
+        <div class="span-5 right-col">
+          <div class="card result-card" aria-live="polite" role="status">
+            <div class="row-between">
+              <span class="eyebrow">Result</span>
+              <span id="catalog-status" class="meta-label">Loading catalog&hellip;</span>
+            </div>
+            <div id="qb-result" class="result-body">
+              <div class="idle-box">
+                <strong>No query run yet</strong>
+                <p>Select filters or a preset, then press <b>Run count</b>. Individual patient records are never returned.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="card history-card">
+            <div class="row-between">
+              <div>
+                <span class="eyebrow">Session History</span>
+                <p class="card-sub">UI-only log for queries clicked in this tab.</p>
+              </div>
+              <button id="clear-log-btn" class="link-btn" type="button">Clear</button>
+            </div>
+            <div id="session-log" class="log-list">
+              <p class="idle-small">No queries run in this session yet.</p>
+            </div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- 4. Pipeline Diagram -->
-    <section class="card pipeline-card reveal" aria-labelledby="pipeline-heading">
+    <!-- 5. Bad Inputs Grid (2x2) -->
+    <section id="bad-inputs" class="section section-anchor" aria-labelledby="bad-heading">
       <div class="section-head">
         <div>
-          <div class="section-tag">Architecture</div>
-          <h2 id="pipeline-heading">Data &amp; Privacy Pipeline</h2>
-          <p class="muted-note">
-            Every stage is isolated; the web API connects exclusively to the standalone read-only <code>research.duckdb</code> export.
-          </p>
+          <h2 id="bad-heading">Bad Inputs</h2>
+          <p class="section-sub">Real broken-input cases verified by <code>tests/test_bad_inputs.py</code>. Click a card for stage and reason code.</p>
         </div>
       </div>
 
-      <ol class="pipeline-flow" aria-label="Pipeline stages">
-        <li class="stage-card">
-          <span class="stage-step">01</span>
-          <span class="stage-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 3v12"></path>
-              <path d="M7 10l5 5 5-5"></path>
-              <path d="M4 19h16"></path>
-            </svg>
-          </span>
-          <h3>Ingest</h3>
-          <p>Validates headers, dates, and numeric fields; logs every rejected row without PII.</p>
-        </li>
+      <div class="grid-12">
+        <button type="button" class="card span-6 bad-card" aria-expanded="false" data-bad-card>
+          <div class="row-between">
+            <h3>Wrong lab unit</h3>
+            <span class="reject-tag">Rejected</span>
+          </div>
+          <code class="sample-code">HbA1c (4548-4): 150 mg/dL</code>
+          <p class="bad-summary">Unconvertible units are logged and excluded from numeric counts.</p>
+          <p class="bad-extra" hidden>Stage: <strong>Clean</strong> &middot; Reason: <code>incompatible_unit</code></p>
+        </button>
 
-        <li class="pipeline-arrow" aria-hidden="true">
-          <svg viewBox="0 0 28 24" width="28" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path class="arrow-line" d="M2 12h22"></path>
-            <path d="M17 6l7 6-7 6"></path>
-          </svg>
-        </li>
+        <button type="button" class="card span-6 bad-card" aria-expanded="false" data-bad-card>
+          <div class="row-between">
+            <h3>Impossible date</h3>
+            <span class="reject-tag">Rejected</span>
+          </div>
+          <code class="sample-code">BIRTHDATE 2020-02-30</code>
+          <p class="bad-summary">Invalid calendar dates are rejected without logging PII.</p>
+          <p class="bad-extra" hidden>Stage: <strong>Ingest</strong> &middot; Reason: <code>invalid_birthdate</code></p>
+        </button>
 
-        <li class="stage-card">
-          <span class="stage-step">02</span>
-          <span class="stage-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M4 5h16l-6 7v6l-4-2v-4L4 5z"></path>
-            </svg>
-          </span>
-          <h3>Clean</h3>
-          <p>Deduplicates records, normalizes dates and drug names, enforces one unit per lab code.</p>
-        </li>
+        <button type="button" class="card span-6 bad-card" aria-expanded="false" data-bad-card>
+          <div class="row-between">
+            <h3>Orphan record</h3>
+            <span class="reject-tag">Rejected</span>
+          </div>
+          <code class="sample-code">PATIENT missing from patients.csv</code>
+          <p class="bad-summary">Clinical rows without a known patient are dropped before cleaning.</p>
+          <p class="bad-extra" hidden>Stage: <strong>Clean</strong> &middot; Reason: <code>orphan_patient</code></p>
+        </button>
 
-        <li class="pipeline-arrow" aria-hidden="true">
-          <svg viewBox="0 0 28 24" width="28" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path class="arrow-line" d="M2 12h22"></path>
-            <path d="M17 6l7 6-7 6"></path>
-          </svg>
-        </li>
-
-        <li class="stage-card">
-          <span class="stage-step">03</span>
-          <span class="stage-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="4" y="11" width="16" height="9" rx="2"></rect>
-              <path d="M8 11V8a4 4 0 0 1 8 0v3"></path>
-            </svg>
-          </span>
-          <h3>Pseudonymize</h3>
-          <p>Drops PII, applies HMAC IDs, saves pre-shift ages, shifts dates, exports <code>research.duckdb</code>.</p>
-        </li>
-
-        <li class="pipeline-arrow" aria-hidden="true">
-          <svg viewBox="0 0 28 24" width="28" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path class="arrow-line" d="M2 12h22"></path>
-            <path d="M17 6l7 6-7 6"></path>
-          </svg>
-        </li>
-
-        <li class="stage-card">
-          <span class="stage-step">04</span>
-          <span class="stage-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 3l7 3v5c0 4.8-3 8.8-7 10-4-1.2-7-5.2-7-10V6l7-3z"></path>
-              <path d="M9 12l2 2 4-4"></path>
-            </svg>
-          </span>
-          <h3>Query</h3>
-          <p>Serves aggregate counts via FastAPI with fixed filters and a persistent privacy guard.</p>
-        </li>
-      </ol>
+        <button type="button" class="card span-6 bad-card" aria-expanded="false" data-bad-card>
+          <div class="row-between">
+            <h3>Malformed CSV row</h3>
+            <span class="reject-tag">Rejected</span>
+          </div>
+          <code class="sample-code">Row with wrong column count</code>
+          <p class="bad-summary">Batched Python fallback logs the bad line and keeps valid rows.</p>
+          <p class="bad-extra" hidden>Stage: <strong>Ingest</strong> &middot; Reason: <code>malformed_csv_row</code></p>
+        </button>
+      </div>
     </section>
   </main>
 
   <footer class="container footer">
-    <p>Synthetic data only (Coherent Data Set, MITRE, CC BY 4.0) &middot; Aggregate counts only &middot; Zero external scripts or CDNs</p>
+    <a class="footer-link" href="https://github.com/0p-prime/mini-clinical-data-platform" target="_blank" rel="noopener noreferrer">
+      github.com/0p-prime/mini-clinical-data-platform
+    </a>
+    <button id="copy-cmd-btn" class="cmd-btn" type="button" title="Copy pipeline command">
+      <code id="cmd-text">python run.py --data data/coherent-clinical-data-csv</code>
+    </button>
   </footer>
 
   <script src="/static/app.js" defer></script>

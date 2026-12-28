@@ -22,6 +22,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.config import (
     DEFAULT_API_STATE_PATH,
+    DEFAULT_LOG_DIR,
+    DEFAULT_OUTPUT_DIR,
     DEFAULT_RESEARCH_DB_PATH,
     DIABETES_SNOMED_CODE,
     HBA1C_LOINC_CODE,
@@ -35,6 +37,28 @@ from src.config import (
 # Uniform error message prevents leaking whether a refusal was count 0..9 or a differencing collision.
 PRIVACY_REFUSAL_DETAIL = "Query refused by privacy policy."
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+DROPPED_PATIENT_FIELDS = [
+    "ssn",
+    "drivers",
+    "passport",
+    "prefix",
+    "first_name",
+    "last_name",
+    "suffix",
+    "maiden_name",
+    "marital",
+    "birthplace",
+    "address",
+    "city",
+    "state",
+    "county",
+    "zip",
+    "lat",
+    "lon",
+    "healthcare_expenses",
+    "healthcare_coverage",
+]
 
 _OP_SQL = {
     "gt": ">",
@@ -364,6 +388,46 @@ def create_app(
         @app.get("/", include_in_schema=False)
         def index() -> FileResponse:
             return FileResponse(STATIC_DIR / "index.html")
+
+    @app.get("/api/pipeline-summary")
+    def pipeline_summary() -> dict[str, Any]:
+        """Return pre-computed non-identifying pipeline stats without running any count query."""
+        summary_file = Path(os.getenv("PIPELINE_SUMMARY_PATH", str(DEFAULT_OUTPUT_DIR / "pipeline_summary.json")))
+        cleaning_file = Path(os.getenv("CLEANING_SUMMARY_PATH", str(DEFAULT_LOG_DIR / "cleaning_summary.json")))
+        if not summary_file.is_file():
+            return {"available": False}
+        try:
+            summary = json.loads(summary_file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return {"available": False}
+
+        rules: list[dict[str, Any]] = []
+        if cleaning_file.is_file():
+            try:
+                cleaning = json.loads(cleaning_file.read_text(encoding="utf-8"))
+                rules = [
+                    r for r in cleaning.get("rules", [])
+                    if isinstance(r, dict) and r.get("rows_affected", 0) > 0
+                ]
+            except (OSError, json.JSONDecodeError):
+                rules = []
+
+        rq = summary.get("research_query", {})
+        return {
+            "available": True,
+            "ingest": summary.get("ingest", {}),
+            "clean": summary.get("clean", {}),
+            "rules": rules,
+            "privacy": summary.get("privacy", {}),
+            "dropped_patient_fields": DROPPED_PATIENT_FIELDS,
+            "pseudonymized_ids": ["patient_pid", "encounter_pid", "payer_pid"],
+            "research_meta": {
+                "question": rq.get("question", ""),
+                "methods_match": rq.get("methods_match", False),
+                "primary_method": rq.get("primary_method", ""),
+                "secondary_method": rq.get("secondary_method", ""),
+            },
+        }
 
     @app.get("/api/catalog")
     def catalog() -> dict[str, Any]:

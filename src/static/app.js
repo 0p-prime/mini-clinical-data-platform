@@ -3,377 +3,589 @@
 
   var DRUG_REGEX = /^[a-z0-9][a-z0-9 /.-]{1,60}$/;
   var labUnitsByCode = Object.create(null);
+  var pipelineData = null;
+  var activeStage = 0;
+  var activeRuleFilter = "all";
+  var activePrivFilter = "all";
+  var lastRq = { status: "idle", count: null };
+  var sessionHistory = [];
 
-  function $(id) {
-    return document.getElementById(id);
+  function $(id) { return document.getElementById(id); }
+  function clearNode(n) { while (n.firstChild) n.removeChild(n.firstChild); }
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
   }
+  function fmt(n) { return Number(n).toLocaleString(); }
 
-  function clearNode(node) {
-    while (node.firstChild) {
-      node.removeChild(node.firstChild);
+  function animateNumber(node, target) {
+    var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    var val = Number(target);
+    if (reduce || !Number.isFinite(val)) { node.textContent = fmt(val); return; }
+    var start = performance.now();
+    function frame(now) {
+      var t = Math.min(1, (now - start) / 380);
+      node.textContent = fmt(Math.round(val * (1 - Math.pow(1 - t, 3))));
+      if (t < 1) window.requestAnimationFrame(frame);
+      else node.textContent = fmt(val);
     }
+    window.requestAnimationFrame(frame);
   }
 
-  function el(tag, className, text) {
-    var node = document.createElement(tag);
-    if (className) node.className = className;
-    if (text !== undefined) node.textContent = text;
-    return node;
+  function setLoading(btn, loading, busy, idle) {
+    btn.disabled = loading;
+    btn.classList.toggle("is-loading", loading);
+    btn.querySelector(".btn-label").textContent = loading ? busy : idle;
   }
 
-  function createShieldIcon() {
-    var ns = "http://www.w3.org/2000/svg";
-    var svg = document.createElementNS(ns, "svg");
-    svg.setAttribute("viewBox", "0 0 24 24");
-    svg.setAttribute("width", "22");
-    svg.setAttribute("height", "22");
-    svg.setAttribute("fill", "none");
-    svg.setAttribute("stroke", "currentColor");
-    svg.setAttribute("stroke-width", "2");
-    svg.setAttribute("stroke-linecap", "round");
-    svg.setAttribute("stroke-linejoin", "round");
-    svg.setAttribute("aria-hidden", "true");
-
-    var path = document.createElementNS(ns, "path");
-    path.setAttribute("d", "M12 3l7 3v5c0 4.8-3 8.8-7 10-4-1.2-7-5.2-7-10V6l7-3z");
-    var lock = document.createElementNS(ns, "path");
-    lock.setAttribute("d", "M9.5 11.5v-1.2a2.5 2.5 0 0 1 5 0v1.2M9 11.5h6v4H9z");
-    svg.appendChild(path);
-    svg.appendChild(lock);
-    return svg;
-  }
-
-  function setLoading(button, isLoading, busyLabel, idleLabel) {
-    button.disabled = isLoading;
-    button.classList.toggle("is-loading", isLoading);
-    var label = button.querySelector(".btn-label");
-    if (label) label.textContent = isLoading ? busyLabel : idleLabel;
-  }
-
-  function renderCountResult(container, count, caption, summaryTags) {
-    clearNode(container);
-    container.className = container.classList.contains("qb-result")
-      ? "result-box qb-result result-ok"
-      : "result-box result-ok";
-
-    container.appendChild(el("span", "count-kicker", "Aggregate patient count"));
-    container.appendChild(el("div", "count-number", Number(count).toLocaleString()));
-    container.appendChild(el("p", "count-caption", caption));
-
-    if (summaryTags && summaryTags.length > 0) {
-      var list = el("ul", "filter-summary");
-      summaryTags.forEach(function (tag) {
-        list.appendChild(el("li", "filter-chip", tag));
-      });
-      container.appendChild(list);
-    }
-  }
-
-  // Uniform privacy refusal state — never reveals why the query was blocked.
-  function renderRefusal(container) {
-    clearNode(container);
-    container.className = container.classList.contains("qb-result")
-      ? "result-box qb-result result-refused"
-      : "result-box result-refused";
-
-    var wrap = el("div", "refusal-inner");
-    var iconWrap = el("div", "refusal-icon");
-    iconWrap.appendChild(createShieldIcon());
-    wrap.appendChild(iconWrap);
-    wrap.appendChild(el("p", "refusal-title", "Blocked to protect privacy"));
-    wrap.appendChild(
-      el("p", "refusal-text", "No count or further detail is returned for refused queries.")
-    );
-    container.appendChild(wrap);
-  }
-
-  function renderError(container, heading, message) {
-    clearNode(container);
-    container.className = container.classList.contains("qb-result")
-      ? "result-box qb-result result-error"
-      : "result-box result-error";
-    container.appendChild(el("strong", "", heading));
-    container.appendChild(el("p", "", message));
-  }
-
-  // Theme switcher
   function initTheme() {
-    var toggle = $("theme-toggle");
-    toggle.addEventListener("click", function () {
-      var current = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
-      var next = current === "dark" ? "light" : "dark";
+    $("theme-toggle").addEventListener("click", function () {
+      var next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
       document.documentElement.setAttribute("data-theme", next);
-      try {
-        localStorage.setItem("cdp-theme", next);
-      } catch (e) {
-        // ignore storage errors
-      }
+      try { localStorage.setItem("cdp-theme", next); } catch (e) {}
     });
   }
 
-  // Convert a catalog generic_drug_name to a valid API drug_name filter value without changing the API.
+  function initScrollSpy() {
+    if (!("IntersectionObserver" in window)) return;
+    var links = document.querySelectorAll(".nav-link");
+    var byId = Object.create(null);
+    links.forEach(function (a) { byId[a.getAttribute("data-nav")] = a; });
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (!entry.isIntersecting || !byId[entry.target.id]) return;
+        links.forEach(function (l) { l.classList.remove("is-active"); });
+        byId[entry.target.id].classList.add("is-active");
+      });
+    }, { rootMargin: "-30% 0px -55% 0px" });
+    ["overview", "pipeline", "privacy", "query-guard", "bad-inputs"].forEach(function (id) {
+      if ($(id)) io.observe($(id));
+    });
+  }
+
+  function initCopy() {
+    var code = $("cmd-text");
+    var orig = code.textContent;
+    $("copy-cmd-btn").addEventListener("click", function () {
+      if (!navigator.clipboard || !navigator.clipboard.writeText) return;
+      navigator.clipboard.writeText(orig).then(function () {
+        code.textContent = "Copied!";
+        window.setTimeout(function () { code.textContent = orig; }, 1400);
+      }).catch(function () {});
+    });
+  }
+
+  function renderPrivacyChips() {
+    var box = $("privacy-chips");
+    clearNode(box);
+    if (!pipelineData || !pipelineData.available) {
+      box.appendChild(el("p", "idle-small", "Run the pipeline to load real field metadata."));
+      return;
+    }
+    if (activePrivFilter === "all" || activePrivFilter === "pseudonym") {
+      (pipelineData.pseudonymized_ids || []).forEach(function (name) {
+        box.appendChild(el("span", "field-chip is-pseudo", name + " (hashed)"));
+      });
+    }
+    if (activePrivFilter === "all" || activePrivFilter === "dropped") {
+      (pipelineData.dropped_patient_fields || []).forEach(function (col) {
+        box.appendChild(el("span", "field-chip", col.replace(/_/g, " ")));
+      });
+    }
+  }
+
+  function renderInspector() {
+    var panel = $("inspector-panel");
+    clearNode(panel);
+    panel.setAttribute("aria-labelledby", "tab-stage-" + activeStage);
+
+    if (!pipelineData || !pipelineData.available) {
+      panel.appendChild(el("p", "idle-small", "Run python run.py --data <folder> to populate stage statistics."));
+      return;
+    }
+
+    var grid = el("div", "ins-grid");
+
+    if (activeStage === 0) {
+      var h = el("div", "row-between");
+      h.appendChild(el("h3", "", "Stage 01 — Source Tables Ingested"));
+      h.appendChild(el("span", "meta-label", "Strict header, date, and numeric checks"));
+      panel.appendChild(h);
+
+      var tables = (pipelineData.ingest && pipelineData.ingest.tables) || {};
+      var order = ["patients", "conditions", "medications", "observations"];
+      var maxR = Math.max.apply(null, order.map(function (t) { return Number((tables[t] && tables[t].input_rows) || 0); }).concat([1]));
+      order.forEach(function (t) {
+        var info = tables[t] || {};
+        var inp = Number(info.input_rows || 0);
+        var rej = Number(info.rejected_rows || 0);
+        var tile = el("div", "ins-tile");
+        var top = el("div", "ins-top");
+        top.appendChild(el("span", "", t + ".csv"));
+        top.appendChild(el("strong", "", fmt(inp)));
+        tile.appendChild(top);
+        var track = el("div", "bar-track");
+        var fill = el("div", "bar-fill");
+        fill.style.width = Math.max(3, (inp / maxR) * 100).toFixed(1) + "%";
+        track.appendChild(fill);
+        tile.appendChild(track);
+        tile.appendChild(el("p", "ins-desc", "Loaded " + fmt(info.loaded_rows || 0) + " rows, rejected " + fmt(rej) + "."));
+        grid.appendChild(tile);
+      });
+      panel.appendChild(grid);
+      return;
+    }
+
+    if (activeStage === 1) {
+      var head = el("div", "row-between");
+      var titleBox = el("div");
+      titleBox.appendChild(el("h3", "", "Stage 02 — Cleaning & Normalisation Rules"));
+      titleBox.appendChild(el("p", "card-sub", "Non-zero rules recorded in logs/cleaning_summary.json."));
+      head.appendChild(titleBox);
+
+      var pills = el("div", "pills");
+      [["all", "All"], ["normalized", "Normalised"], ["removed", "Removed"], ["flagged", "Flagged"]].forEach(function (pair) {
+        var b = el("button", pair[0] === activeRuleFilter ? "pill is-active" : "pill", pair[1]);
+        b.type = "button";
+        b.addEventListener("click", function () {
+          activeRuleFilter = pair[0];
+          renderInspector();
+        });
+        pills.appendChild(b);
+      });
+      head.appendChild(pills);
+      panel.appendChild(head);
+
+      var rules = (pipelineData.rules || []).filter(function (r) {
+        if (activeRuleFilter === "all") return true;
+        if (activeRuleFilter === "normalized") return r.action === "normalized" || r.action === "converted";
+        if (activeRuleFilter === "flagged") return r.action === "flagged" || r.action === "nullified_stop";
+        return r.action === activeRuleFilter;
+      }).slice().sort(function (a, b) {
+        return Number(b.rows_affected || 0) - Number(a.rows_affected || 0);
+      });
+
+      if (rules.length === 0) {
+        panel.appendChild(el("p", "idle-small", "No rules match this filter."));
+        return;
+      }
+
+      var maxRule = Number(rules[0].rows_affected || 1);
+      rules.forEach(function (r) {
+        var tile = el("div", "ins-tile");
+        var top = el("div", "ins-top");
+        top.appendChild(el("span", "", String(r.rule || "").replace(/_/g, " ")));
+        top.appendChild(el("strong", "", fmt(r.rows_affected)));
+        tile.appendChild(top);
+        var track = el("div", "bar-track");
+        var fill = el("div", r.action === "removed" ? "bar-fill is-red" : "bar-fill");
+        fill.style.width = Math.max(3, (Number(r.rows_affected) / maxRule) * 100).toFixed(1) + "%";
+        track.appendChild(fill);
+        tile.appendChild(track);
+        if (r.description) tile.appendChild(el("p", "ins-desc", r.description));
+        grid.appendChild(tile);
+      });
+      panel.appendChild(grid);
+      return;
+    }
+
+    if (activeStage === 2) {
+      var sh = el("div", "row-between");
+      sh.appendChild(el("h3", "", "Stage 03 — De-identification & Canary Audit"));
+      sh.appendChild(el("span", "meta-label", "Zero raw IDs or PII in research.duckdb"));
+      panel.appendChild(sh);
+
+      var scan = (pipelineData.privacy && pipelineData.privacy.canary_scan) || {};
+      [
+        ["Canary checks", scan.checks_run !== undefined ? fmt(scan.checks_run) : "—", "Schemas, string columns, and log files scanned."],
+        ["Leaks found", scan.leak_count !== undefined ? fmt(scan.leak_count) : "—", scan.passed ? "Privacy canary check passed." : "Audit requires attention."],
+        ["Shift invariant", pipelineData.privacy && pipelineData.privacy.date_shift_invariant ? "True" : "False", "Pre-shift ages preserve eligibility across leap years."],
+      ].forEach(function (t) {
+        var tile = el("div", "ins-tile");
+        var top = el("div", "ins-top");
+        top.appendChild(el("span", "", t[0]));
+        top.appendChild(el("strong", "", t[1]));
+        tile.appendChild(top);
+        tile.appendChild(el("p", "ins-desc", t[2]));
+        grid.appendChild(tile);
+      });
+      panel.appendChild(grid);
+      return;
+    }
+
+    var qh = el("div", "row-between");
+    qh.appendChild(el("h3", "", "Stage 04 — Query Verification & Guards"));
+    qh.appendChild(el("span", "meta-label", "DuckDB checked against original CSVs in pandas"));
+    panel.appendChild(qh);
+
+    var meta = pipelineData.research_meta || {};
+    var cohort = lastRq.status === "ok" ? fmt(lastRq.count) : lastRq.status === "blocked" ? "Blocked" : "Not run";
+    [
+      ["Primary", meta.primary_method || "duckdb:clean", "SQL executed on cleaned dataset."],
+      ["Secondary", meta.secondary_method || "pandas:raw_csv", "Independent recount from raw CSVs."],
+      ["Match", meta.methods_match ? "True" : "False", "Both methods returned the same count."],
+      ["Live cohort", cohort, "Enforced by k = 10 and differencing guard."],
+    ].forEach(function (t) {
+      var tile = el("div", "ins-tile");
+      var top = el("div", "ins-top");
+      top.appendChild(el("span", "", t[0]));
+      top.appendChild(el("strong", "", t[1]));
+      tile.appendChild(top);
+      tile.appendChild(el("p", "ins-desc", t[2]));
+      grid.appendChild(tile);
+    });
+    panel.appendChild(grid);
+  }
+
+  function selectStage(idx) {
+    activeStage = idx;
+    document.querySelectorAll(".stage-card").forEach(function (c) {
+      var on = Number(c.getAttribute("data-stage")) === idx;
+      c.classList.toggle("is-active", on);
+      c.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    renderInspector();
+  }
+
+  function initTabs() {
+    var tabs = Array.prototype.slice.call(document.querySelectorAll(".stage-card"));
+    tabs.forEach(function (tab) {
+      tab.addEventListener("click", function () { selectStage(Number(tab.getAttribute("data-stage"))); });
+      tab.addEventListener("keydown", function (e) {
+        if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+        e.preventDefault();
+        var next = (activeStage + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+        selectStage(next);
+        tabs[next].focus();
+      });
+    });
+    document.querySelectorAll("[data-jump]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        selectStage(Number(b.getAttribute("data-jump")));
+        $("pipeline").scrollIntoView({ behavior: "smooth" });
+      });
+    });
+  }
+
+  function loadSummary() {
+    fetch("/api/pipeline-summary")
+      .then(function (r) { if (!r.ok) throw new Error(); return r.json(); })
+      .then(function (data) {
+        pipelineData = data;
+        if (!data || !data.available) {
+          renderInspector();
+          renderPrivacyChips();
+          return;
+        }
+        var tables = (data.ingest && data.ingest.tables) || {};
+        var names = ["patients", "conditions", "medications", "observations"];
+        var totalIn = 0;
+        var totalLoaded = 0;
+        names.forEach(function (t) {
+          totalIn += Number((tables[t] && tables[t].input_rows) || 0);
+          totalLoaded += Number((tables[t] && tables[t].loaded_rows) || 0);
+        });
+        var ingestRej = Number((data.ingest && data.ingest.total_rejected) || 0);
+        var cleanRej = Number((data.clean && data.clean.clean_rejected_rows) || 0);
+        var cleanCounts = (data.clean && data.clean.clean_row_counts) || {};
+        var totalClean = 0;
+        names.forEach(function (t) { totalClean += Number(cleanCounts[t] || 0); });
+        var patients = Number(
+          (data.privacy && data.privacy.private_row_counts && data.privacy.private_row_counts.patients) ||
+            cleanCounts.patients ||
+            0
+        );
+        var scan = (data.privacy && data.privacy.canary_scan) || {};
+
+        $("kpi-patients").textContent = fmt(patients);
+        $("kpi-rows").textContent = fmt(totalIn);
+        $("kpi-rejected").textContent = fmt(ingestRej + cleanRej);
+        $("kpi-leaks").textContent = scan.leak_count !== undefined ? fmt(scan.leak_count) : "—";
+        $("kpi-checks").textContent = scan.checks_run !== undefined ? fmt(scan.checks_run) + " canary checks passed" : "Privacy audit";
+
+        $("s1-kept").textContent = fmt(totalLoaded);
+        $("s1-rej").textContent = fmt(ingestRej) + " rejected";
+        $("s1-rej").className = ingestRej > 0 ? "stat-muted val-red" : "stat-muted";
+
+        $("s2-kept").textContent = fmt(totalClean);
+        $("s2-rej").textContent = fmt(cleanRej) + " rejected";
+        $("s2-rej").className = cleanRej > 0 ? "stat-muted val-red" : "stat-muted";
+
+        $("s3-kept").textContent = fmt(totalClean);
+
+        $("priv-patients").textContent = fmt(patients);
+        $("priv-fields").textContent = fmt((data.dropped_patient_fields || []).length);
+        $("priv-scan").textContent = scan.passed ? "Pass" : "Fail";
+        $("priv-shift").textContent = data.privacy && data.privacy.date_shift_invariant ? "True" : "False";
+
+        renderInspector();
+        renderPrivacyChips();
+      })
+      .catch(function () {
+        renderInspector();
+        renderPrivacyChips();
+      });
+  }
+
   function toSafeDrugValue(name, allNames) {
     var lower = String(name || "").trim().toLowerCase();
     if (DRUG_REGEX.test(lower)) return lower;
     if (lower.length > 61) {
       var cut = lower.slice(0, 61);
-      var lastSpace = cut.lastIndexOf(" ");
-      var candidate = (lastSpace > 10 ? cut.slice(0, lastSpace) : cut).trim();
-      if (DRUG_REGEX.test(candidate)) {
-        var matches = allNames.filter(function (n) {
-          return String(n).toLowerCase().indexOf(candidate) !== -1;
-        });
-        if (matches.length === 1) return candidate;
+      var sp = cut.lastIndexOf(" ");
+      var cand = (sp > 10 ? cut.slice(0, sp) : cut).trim();
+      if (DRUG_REGEX.test(cand)) {
+        var hits = allNames.filter(function (n) { return String(n).toLowerCase().indexOf(cand) !== -1; });
+        if (hits.length === 1) return cand;
       }
     }
     return null;
   }
 
-  // Load ONLY filter metadata from /api/catalog (never executes any count query on page load).
   function loadCatalog() {
-    var badge = $("catalog-status");
-    var condSelect = $("condition-select");
-    var drugSelect = $("drug-select");
-    var labSelect = $("lab-select");
-
     fetch("/api/catalog")
-      .then(function (resp) {
-        if (!resp.ok) throw new Error("Catalog unavailable");
-        return resp.json();
-      })
+      .then(function (r) { if (!r.ok) throw new Error(); return r.json(); })
       .then(function (data) {
-        var conditions = Array.isArray(data.conditions) ? data.conditions : [];
-        conditions
-          .slice()
-          .sort(function (a, b) {
-            return String(a.description).localeCompare(String(b.description));
-          })
-          .forEach(function (item) {
-            var opt = el("option", "", item.description + " (" + item.code + ")");
-            opt.value = item.code;
-            condSelect.appendChild(opt);
-          });
-
-        var drugs = Array.isArray(data.drugs) ? data.drugs : [];
-        var allDrugNames = drugs.map(function (d) { return d.generic_drug_name; });
-        var addedDrugs = 0;
-        drugs.forEach(function (item) {
-          var safeVal = toSafeDrugValue(item.generic_drug_name, allDrugNames);
-          if (!safeVal) return;
-          var opt = el("option", "", item.generic_drug_name);
-          opt.value = safeVal;
-          drugSelect.appendChild(opt);
-          addedDrugs += 1;
+        var c = data.conditions || [];
+        c.slice().sort(function (a, b) {
+          return String(a.description).localeCompare(String(b.description));
+        }).forEach(function (it) {
+          var o = el("option", "", it.description + " (" + it.code + ")");
+          o.value = it.code;
+          $("condition-select").appendChild(o);
         });
-
-        var labs = Array.isArray(data.labs) ? data.labs : [];
-        labs
-          .slice()
-          .sort(function (a, b) {
-            return String(a.description).localeCompare(String(b.description));
-          })
-          .forEach(function (item) {
-            labUnitsByCode[item.code] = item.unit || "";
-            var label = item.description + " (" + item.code + (item.unit ? ", " + item.unit : "") + ")";
-            var opt = el("option", "", label);
-            opt.value = item.code;
-            labSelect.appendChild(opt);
-          });
-
-        badge.textContent =
-          conditions.length + " conditions \u00b7 " + addedDrugs + " drugs \u00b7 " + labs.length + " labs";
-        badge.classList.add("is-ready");
+        var drugs = data.drugs || [];
+        var names = drugs.map(function (d) { return d.generic_drug_name; });
+        var added = 0;
+        drugs.forEach(function (it) {
+          var v = toSafeDrugValue(it.generic_drug_name, names);
+          if (!v) return;
+          var o = el("option", "", it.generic_drug_name);
+          o.value = v;
+          $("drug-select").appendChild(o);
+          added += 1;
+        });
+        var labs = data.labs || [];
+        labs.slice().sort(function (a, b) {
+          return String(a.description).localeCompare(String(b.description));
+        }).forEach(function (it) {
+          labUnitsByCode[it.code] = it.unit || "";
+          var o = el("option", "", it.description + (it.unit ? " (" + it.unit + ")" : ""));
+          o.value = it.code;
+          $("lab-select").appendChild(o);
+        });
+        $("catalog-status").textContent = c.length + " conditions \u00b7 " + added + " drugs \u00b7 " + labs.length + " labs";
       })
       .catch(function () {
-        badge.textContent = "Catalog unavailable";
+        $("catalog-status").textContent = "Catalog unavailable";
       });
+  }
+
+  function pushLog(label, ok, count) {
+    sessionHistory.unshift({ label: label, ok: ok, count: count });
+    var box = $("session-log");
+    clearNode(box);
+    sessionHistory.slice(0, 5).forEach(function (item) {
+      var row = el("div", "log-row");
+      row.appendChild(el("span", "log-label", item.label));
+      row.appendChild(el("span", item.ok ? "log-val" : "log-val is-blocked", item.ok ? fmt(item.count) : "Blocked"));
+      box.appendChild(row);
+    });
   }
 
   function initResearchQuestion() {
     var btn = $("rq-btn");
-    var resultBox = $("rq-result");
+    var num = $("hero-number");
+    var cap = $("hero-caption");
+    var metric = $("hero-metric");
+    var refusal = $("hero-refusal");
 
     btn.addEventListener("click", function () {
-      setLoading(btn, true, "Running\u2026", "Show Answer");
+      setLoading(btn, true, "Running\u2026", "Show answer");
+      refusal.hidden = true;
+      metric.hidden = false;
+
       fetch("/api/research-question")
         .then(function (resp) {
           if (resp.status === 403) {
-            renderRefusal(resultBox);
+            lastRq = { status: "blocked", count: null };
+            metric.hidden = true;
+            refusal.hidden = false;
+            $("s4-cohort").textContent = "Blocked";
+            pushLog("Research question (HbA1c > 5.7%)", false, null);
+            if (activeStage === 3) renderInspector();
             return null;
           }
-          if (!resp.ok) {
-            return resp.json().catch(function () { return {}; }).then(function (err) {
-              renderError(
-                resultBox,
-                "Unable to complete query",
-                err.detail || "The research database is temporarily unavailable."
-              );
-              return null;
-            });
-          }
+          if (!resp.ok) throw new Error();
           return resp.json();
         })
         .then(function (data) {
           if (!data) return;
-          renderCountResult(
-            resultBox,
-            data.count,
-            "Matching adult patients (aggregate count only; individual records are never returned).",
-            ["SNOMED 44054006", "metformin (age \u2265 18)", "HbA1c > 5.7% after start"]
-          );
+          lastRq = { status: "ok", count: Number(data.count) };
+          num.classList.remove("is-idle");
+          animateNumber(num, data.count);
+          cap.textContent = "meet every criterion";
+          $("s4-cohort").textContent = fmt(data.count);
+          pushLog("Research question (HbA1c > 5.7%)", true, data.count);
+          if (activeStage === 3) renderInspector();
         })
         .catch(function () {
-          renderError(resultBox, "Connection error", "Could not reach the API server.");
+          num.textContent = "\u2014";
+          num.classList.add("is-idle");
+          cap.textContent = "API unavailable";
         })
         .finally(function () {
-          setLoading(btn, false, "Running\u2026", "Show Answer");
+          setLoading(btn, false, "Running\u2026", "Show answer");
         });
     });
   }
 
-  function updateLabUnitChip() {
+  function updateUnit() {
     var code = $("lab-select").value;
-    var chip = $("lab-unit");
-    var unit = labUnitsByCode[code] || "";
-    if (code && unit) {
-      chip.textContent = unit;
-      chip.hidden = false;
-    } else {
-      chip.textContent = "";
-      chip.hidden = true;
+    var u = labUnitsByCode[code] || "";
+    $("lab-unit").textContent = u;
+    $("lab-unit").hidden = !u;
+  }
+
+  function selectDrug(keyword) {
+    var sel = $("drug-select");
+    for (var i = 0; i < sel.options.length; i += 1) {
+      if (sel.options[i].value.indexOf(keyword) !== -1) { sel.selectedIndex = i; return; }
     }
   }
 
-  function showFormError(msg) {
-    var node = $("form-error");
-    if (!msg) {
-      node.textContent = "";
-      node.hidden = true;
-    } else {
-      node.textContent = msg;
-      node.hidden = false;
+  function applyPreset(name) {
+    $("query-form").reset();
+    $("form-error").hidden = true;
+    if (name === "diabetes") {
+      $("condition-select").value = "44054006";
+    } else if (name === "diab_met") {
+      $("condition-select").value = "44054006";
+      selectDrug("metformin");
+    } else if (name === "hba1c_58") {
+      $("condition-select").value = "44054006";
+      selectDrug("metformin");
+      $("lab-select").value = "4548-4";
+      $("lab-op").value = "gt";
+      $("lab-value").value = "5.8";
+      $("min-age").value = "18";
+      $("after-first-drug").checked = true;
+    } else if (name === "glucose_40") {
+      $("condition-select").value = "44054006";
+      selectDrug("metformin");
+      $("lab-select").value = "2339-0";
+      $("lab-op").value = "gt";
+      $("lab-value").value = "126";
+      $("min-age").value = "40";
+      $("after-first-drug").checked = true;
     }
+    updateUnit();
   }
 
-  function buildPayloadAndTags() {
-    var payload = {};
-    var tags = [];
+  function showRefusal(container) {
+    clearNode(container);
+    var box = el("div", "refusal-box");
+    box.appendChild(el("span", "refusal-tag", "Blocked"));
+    var p = el("p");
+    p.appendChild(el("strong", "", "Blocked to protect privacy. "));
+    p.appendChild(document.createTextNode("This query was refused. No count or reason is returned."));
+    box.appendChild(p);
+    container.appendChild(box);
+  }
 
-    var conditionCode = $("condition-select").value;
-    var drugName = $("drug-select").value;
-    var labCode = $("lab-select").value;
-    var labOp = $("lab-op").value;
-    var labValRaw = $("lab-value").value.trim();
-    var afterDrug = $("after-first-drug").checked;
-    var minAgeRaw = $("min-age").value.trim();
-    var maxAgeRaw = $("max-age").value.trim();
+  function showCount(container, count) {
+    clearNode(container);
+    var box = el("div", "count-big");
+    var numNode = document.createTextNode("0");
+    box.appendChild(numNode);
+    box.appendChild(el("span", "", "matching patients (aggregate count only)"));
+    container.appendChild(box);
+    animateNumber({ set textContent(v) { numNode.nodeValue = v; } }, count);
+  }
+
+  function showError(msg) {
+    var n = $("form-error");
+    n.textContent = msg || "";
+    n.hidden = !msg;
+  }
+
+  function buildPayload() {
+    var p = {};
+    var parts = [];
+    var cond = $("condition-select").value;
+    var drug = $("drug-select").value;
+    var lab = $("lab-select").value;
+    var op = $("lab-op").value;
+    var valRaw = $("lab-value").value.trim();
+    var after = $("after-first-drug").checked;
+    var minRaw = $("min-age").value.trim();
     var gender = $("gender-select").value;
 
-    if (conditionCode) {
-      payload.condition_code = conditionCode;
-      tags.push("Condition " + conditionCode);
+    if (cond) { p.condition_code = cond; parts.push(cond); }
+    if (drug) { p.drug_name = drug; parts.push(drug.split(" ").slice(0, 2).join(" ")); }
+    if (lab || op || valRaw) {
+      if (!lab || !op || !valRaw) return { error: "Select a lab, operator, and numeric value together." };
+      var v = Number(valRaw);
+      if (!Number.isFinite(v)) return { error: "Enter a valid number." };
+      p.lab_code = lab; p.lab_op = op; p.lab_value = v;
+      parts.push(lab + " " + ({ gt: ">", gte: "\u2265", lt: "<", lte: "\u2264", eq: "=" }[op]) + " " + v);
     }
-    if (drugName) {
-      payload.drug_name = drugName;
-      tags.push(drugName.length > 26 ? drugName.slice(0, 26) + "\u2026" : drugName);
+    if (after) {
+      if (!drug || !lab) return { error: "After-first-drug requires both a medication and lab filter." };
+      p.after_first_drug = true;
     }
-
-    var anyLab = Boolean(labCode || labOp || labValRaw);
-    if (anyLab) {
-      if (!labCode || !labOp || !labValRaw) {
-        return { error: "Select a lab measurement, an operator, and a numeric value together." };
-      }
-      var parsedLab = Number(labValRaw);
-      if (!Number.isFinite(parsedLab)) {
-        return { error: "Lab value must be a finite number." };
-      }
-      payload.lab_code = labCode;
-      payload.lab_op = labOp;
-      payload.lab_value = parsedLab;
-      var opText = { gt: ">", gte: "\u2265", lt: "<", lte: "\u2264", eq: "=" }[labOp] || labOp;
-      var unit = labUnitsByCode[labCode] ? " " + labUnitsByCode[labCode] : "";
-      tags.push(labCode + " " + opText + " " + parsedLab + unit);
+    if (minRaw) {
+      if (!drug) return { error: "Select a medication when setting min age." };
+      var age = Number(minRaw);
+      if (!Number.isInteger(age) || age < 0 || age > 120) return { error: "Min age must be between 0 and 120." };
+      p.min_age_at_first_drug = age;
     }
-
-    if (afterDrug) {
-      if (!drugName || !labCode) {
-        return { error: "Checking labs after first medication requires both a medication and a lab filter." };
-      }
-      payload.after_first_drug = true;
-      tags.push("After first drug date");
-    }
-
-    if (minAgeRaw || maxAgeRaw) {
-      if (!drugName) {
-        return { error: "Age-at-first-drug filters require selecting a medication." };
-      }
-      if (minAgeRaw) {
-        var minAge = Number(minAgeRaw);
-        if (!Number.isInteger(minAge) || minAge < 0 || minAge > 120) {
-          return { error: "Min age must be a whole number between 0 and 120." };
-        }
-        payload.min_age_at_first_drug = minAge;
-        tags.push("Age \u2265 " + minAge);
-      }
-      if (maxAgeRaw) {
-        var maxAge = Number(maxAgeRaw);
-        if (!Number.isInteger(maxAge) || maxAge < 0 || maxAge > 120) {
-          return { error: "Max age must be a whole number between 0 and 120." };
-        }
-        payload.max_age_at_first_drug = maxAge;
-        tags.push("Age \u2264 " + maxAge);
-      }
-      if (payload.min_age_at_first_drug !== undefined && payload.max_age_at_first_drug !== undefined && payload.min_age_at_first_drug > payload.max_age_at_first_drug) {
-        return { error: "Min age cannot be greater than max age." };
-      }
-    }
-
-    if (gender) {
-      payload.gender = gender;
-      tags.push("Gender " + gender);
-    }
-
-    if (Object.keys(payload).length === 0) {
-      return { error: "Choose at least one filter before running a count query." };
-    }
-
-    return { payload: payload, tags: tags };
+    if (gender) { p.gender = gender; parts.push("Gender " + gender); }
+    if (Object.keys(p).length === 0) return { error: "Select at least one filter before running a count." };
+    return { payload: p, label: parts.join(" \u00b7 ") };
   }
 
-  function resetBuilder() {
-    $("query-form").reset();
-    showFormError("");
-    updateLabUnitChip();
-    var resultBox = $("qb-result");
-    clearNode(resultBox);
-    resultBox.className = "result-box qb-result result-idle";
-    var placeholder = el("div", "result-placeholder");
-    placeholder.appendChild(el("p", "placeholder-title", "No query run yet"));
-    placeholder.appendChild(
-      el("p", "", "Select one or more filters and click Run Count Query. Individual patient records are never returned.")
-    );
-    resultBox.appendChild(placeholder);
-  }
-
-  function initQueryBuilder() {
+  function initBuilder() {
     var form = $("query-form");
     var btn = $("run-query-btn");
-    var resultBox = $("qb-result");
+    var box = $("qb-result");
 
-    $("lab-select").addEventListener("change", updateLabUnitChip);
-    $("reset-form-btn").addEventListener("click", resetBuilder);
+    $("lab-select").addEventListener("change", updateUnit);
+    document.querySelectorAll("[data-preset]").forEach(function (chip) {
+      chip.addEventListener("click", function () {
+        document.querySelectorAll("[data-preset]").forEach(function (c) { c.classList.remove("is-active"); });
+        chip.classList.add("is-active");
+        applyPreset(chip.getAttribute("data-preset"));
+      });
+    });
 
-    form.addEventListener("submit", function (event) {
-      event.preventDefault();
-      showFormError("");
+    $("reset-form-btn").addEventListener("click", function () {
+      form.reset();
+      showError("");
+      updateUnit();
+      document.querySelectorAll("[data-preset]").forEach(function (c) { c.classList.remove("is-active"); });
+      clearNode(box);
+      var idle = el("div", "idle-box");
+      idle.appendChild(el("strong", "", "No query run yet"));
+      idle.appendChild(el("p", "", "Select filters or a preset, then press Run count."));
+      box.appendChild(idle);
+    });
 
-      var built = buildPayloadAndTags();
-      if (built.error) {
-        showFormError(built.error);
-        return;
-      }
+    $("clear-log-btn").addEventListener("click", function () {
+      sessionHistory = [];
+      clearNode($("session-log"));
+      $("session-log").appendChild(el("p", "idle-small", "No queries run in this session yet."));
+    });
 
-      setLoading(btn, true, "Querying\u2026", "Run Count Query");
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      showError("");
+      var built = buildPayload();
+      if (built.error) { showError(built.error); return; }
+
+      setLoading(btn, true, "Running\u2026", "Run count");
       fetch("/api/count", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -381,49 +593,56 @@
       })
         .then(function (resp) {
           if (resp.status === 403) {
-            renderRefusal(resultBox);
+            showRefusal(box);
+            pushLog(built.label, false, null);
             return null;
           }
-          if (resp.status === 422) {
-            return resp.json().catch(function () { return {}; }).then(function () {
-              showFormError("Invalid filter combination. Please review your selections and try again.");
-              return null;
-            });
-          }
-          if (!resp.ok) {
-            return resp.json().catch(function () { return {}; }).then(function (err) {
-              renderError(
-                resultBox,
-                "Unable to complete query",
-                err.detail || "The research database is temporarily unavailable."
-              );
-              return null;
-            });
-          }
+          if (resp.status === 422) { showError("Invalid filter combination."); return null; }
+          if (!resp.ok) throw new Error();
           return resp.json();
         })
         .then(function (data) {
           if (!data) return;
-          renderCountResult(
-            resultBox,
-            data.count,
-            "Matching patients across the selected filters (aggregate count only).",
-            built.tags
-          );
+          showCount(box, data.count);
+          pushLog(built.label, true, data.count);
         })
-        .catch(function () {
-          renderError(resultBox, "Connection error", "Could not reach the API server.");
-        })
-        .finally(function () {
-          setLoading(btn, false, "Querying\u2026", "Run Count Query");
+        .catch(function () { showError("API unavailable."); })
+        .finally(function () { setLoading(btn, false, "Running\u2026", "Run count"); });
+    });
+  }
+
+  function initPrivacyFilters() {
+    document.querySelectorAll("[data-priv-filter]").forEach(function (pill) {
+      pill.addEventListener("click", function () {
+        activePrivFilter = pill.getAttribute("data-priv-filter");
+        document.querySelectorAll("[data-priv-filter]").forEach(function (p) {
+          p.classList.toggle("is-active", p === pill);
         });
+        renderPrivacyChips();
+      });
+    });
+  }
+
+  function initBadCards() {
+    document.querySelectorAll("[data-bad-card]").forEach(function (card) {
+      card.addEventListener("click", function () {
+        var open = card.getAttribute("aria-expanded") === "true";
+        card.setAttribute("aria-expanded", open ? "false" : "true");
+        card.querySelector(".bad-extra").hidden = open;
+      });
     });
   }
 
   document.addEventListener("DOMContentLoaded", function () {
     initTheme();
+    initScrollSpy();
+    initCopy();
+    initTabs();
+    initPrivacyFilters();
+    initBadCards();
+    loadSummary();
     loadCatalog();
     initResearchQuestion();
-    initQueryBuilder();
+    initBuilder();
   });
 })();

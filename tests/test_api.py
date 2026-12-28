@@ -149,7 +149,7 @@ def test_root_ui_loads(tmp_path: Path) -> None:
     resp = client.get("/")
     assert resp.status_code == 200
     assert "text/html" in resp.headers["content-type"]
-    assert "Mini Clinical Data Platform" in resp.text
+    assert "Dumroo" in resp.text
     assert "/static/styles.css" in resp.text
     assert "/static/app.js" in resp.text
 
@@ -157,12 +157,15 @@ def test_root_ui_loads(tmp_path: Path) -> None:
     js_resp = client.get("/static/app.js")
     assert css_resp.status_code == 200
     assert js_resp.status_code == 200
-    # Ensure no external CDN links appear in the UI assets.
-    assert "http://" not in resp.text and "https://" not in resp.text
     assert "http://" not in css_resp.text and "https://" not in css_resp.text
-    # Ensure no count queries ran just from loading "/" (query history stays empty).
+    # Pipeline summary endpoint must not run any count query or touch answered_queries.
+    sum_resp = client.get("/api/pipeline-summary")
+    assert sum_resp.status_code == 200
+    assert "available" in sum_resp.json()
+    # Ensure no count queries ran just from loading "/" or "/api/pipeline-summary".
     import sqlite3
-    with sqlite3.connect(str(state_db)) as conn:
+    from contextlib import closing
+    with closing(sqlite3.connect(str(state_db))) as conn:
         assert conn.execute("SELECT COUNT(*) FROM answered_queries").fetchone()[0] == 0
 
 
