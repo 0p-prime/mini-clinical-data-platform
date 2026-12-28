@@ -217,6 +217,9 @@ PLAN.md / PROGRESS.md   # Implementation plan and phase checklist
 The clinical CSV dataset is **not included** in this repository (`data/`, `.env`, `*.duckdb`, `*.sqlite`, `logs/`, and `outputs/` are gitignored). Place `patients.csv`, `conditions.csv`, `medications.csv`, and `observations.csv` in a local directory and pass it with `--data`.
 
 ```powershell
+git clone https://github.com/0p-prime/mini-clinical-data-platform.git
+cd mini-clinical-data-platform
+
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
@@ -230,6 +233,8 @@ python run.py --data data/coherent-clinical-data-csv --serve
 # Run all 15 tests
 python -m pytest -v
 ```
+
+> If PowerShell blocks `Activate.ps1`, run `.venv\Scripts\python.exe` directly in place of `python`.
 
 ### CLI Options (`run.py`)
 
